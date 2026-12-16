@@ -3,7 +3,7 @@ import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oaut
 import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 
-const APP_VERSION = "0.4.0";
+const APP_VERSION = "0.5.0";
 
 const state = {
   accounts: [],
@@ -129,6 +129,29 @@ async function refreshAll() {
   renderAccounts();
   renderTargetPicker();
   renderTemplatesSelect();
+  renderGlobalPermissionAlert();
+}
+
+function renderGlobalPermissionAlert() {
+  const banner = $("permission-alert");
+  const partialAccounts = state.accounts.filter((a) => (a.missingPermissions || []).length > 0);
+  if (!partialAccounts.length) {
+    banner.innerHTML = "";
+    banner.classList.add("hidden");
+    return;
+  }
+  const summary = partialAccounts
+    .map((a) => `${a.handle}: ${a.missingPermissions.map((m) => m.label).join(", ")}`)
+    .join(" · ");
+  banner.classList.remove("hidden");
+  banner.innerHTML = `
+    <div>
+      <strong>⚠️ Missing permissions on ${partialAccounts.length} account(s):</strong>
+      <span>${escapeHtml(summary)}</span>
+    </div>
+    <button class="btn btn-secondary btn-xs" id="goto-fix-perms-btn" type="button">Review in Accounts</button>
+  `;
+  $("goto-fix-perms-btn")?.addEventListener("click", () => switchTab("accounts"));
 }
 
 function renderTemplatesSelect() {
@@ -305,6 +328,16 @@ function renderAccounts() {
   root.innerHTML = list
     .map((a) => {
       const expired = isTokenExpired(a);
+      const missing = a.missingPermissions || [];
+      const permBadge =
+        a.authMode === "oauth"
+          ? missing.length
+            ? `<span class="pill pill-err">⚠️ Missing ${missing.length} permission(s)</span>`
+            : `<span class="pill pill-ok">Permissions OK</span>`
+          : "";
+      const missingLine = missing.length
+        ? `<div class="muted" style="color:#fda4af;margin-top:6px">Missing: ${escapeHtml(missing.map((m) => m.label || m.scope).join(", "))}</div>`
+        : "";
       return `
       <article class="account-card">
         <div class="card-top">
@@ -315,10 +348,13 @@ function renderAccounts() {
               <span class="pill">${escapeHtml(a.authMode)}</span>
               <span class="pill ${a.active ? "pill-ok" : "pill-warn"}">${a.active ? "Active" : "Paused"}</span>
               ${a.hasToken ? `<span class="pill pill-ok">Encrypted</span>` : ""}
+              ${permBadge}
               ${expired ? `<span class="pill pill-err">Token Expired</span>` : ""}
             </div>
+            ${missingLine}
           </div>
           <div class="badges">
+            ${missing.length ? `<button class="btn btn-primary btn-xs" data-fix-perm-platform="${escapeHtml(a.platform)}" type="button">Fix Permissions</button>` : ""}
             ${expired ? `<button class="btn btn-primary btn-xs" data-reconnect-platform="${escapeHtml(a.platform)}" type="button">Reconnect</button>` : ""}
             <button class="btn btn-secondary btn-xs" data-toggle-acc="${escapeHtml(a.id)}" data-next-active="${!a.active}" type="button">${a.active ? "Pause" : "Resume"}</button>
             <button class="btn btn-danger btn-xs" data-delete-acc="${escapeHtml(a.id)}" type="button">Disconnect</button>
@@ -339,23 +375,51 @@ function renderTargetPicker() {
 
   if (!visible.length) {
     root.innerHTML = `<div class="muted">Connect at least one YouTube or Instagram account in the Accounts tab first.</div>`;
+    updateComposePermissionWarning();
     return;
   }
 
   root.innerHTML = visible
     .map((a) => {
       const checked = state.selectedAccountIds.has(a.id);
+      const missingCount = (a.missingPermissions || []).length;
       return `
       <label class="target-option ${checked ? "selected" : ""}">
         <input type="checkbox" value="${escapeHtml(a.id)}" ${checked ? "checked" : ""} />
         <div>
           <div style="font-weight:600;font-size:0.88rem">${escapeHtml(a.displayName)}</div>
-          <div class="muted" style="font-size:0.76rem">${escapeHtml(a.platform.toUpperCase())} · ${escapeHtml(a.handle)}</div>
+          <div class="muted" style="font-size:0.76rem">${escapeHtml(a.platform.toUpperCase())} · ${escapeHtml(a.handle)}${missingCount ? ` · <span style="color:#fda4af">⚠️ Missing ${missingCount} permission(s)</span>` : ""}</div>
         </div>
       </label>
     `;
     })
     .join("");
+  updateComposePermissionWarning();
+}
+
+function updateComposePermissionWarning() {
+  const box = $("compose-perm-warning");
+  const selectedWithMissing = state.accounts.filter(
+    (a) => state.selectedAccountIds.has(a.id) && (a.missingPermissions || []).length > 0
+  );
+  if (!selectedWithMissing.length) {
+    box.innerHTML = "";
+    box.classList.add("hidden");
+    return;
+  }
+  const details = selectedWithMissing
+    .map((a) => `${a.handle} (${a.missingPermissions.map((m) => m.label).join(", ")})`)
+    .join("; ");
+  const firstPlat = selectedWithMissing[0].platform;
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div>
+      <strong>⚠️ Missing permissions on selected target(s):</strong>
+      <span>${escapeHtml(details)}</span>
+    </div>
+    <button class="btn btn-primary btn-xs" id="compose-fix-perm-btn" type="button">Grant Permissions</button>
+  `;
+  $("compose-fix-perm-btn")?.addEventListener("click", () => startOAuth(firstPlat, { rerequest: true }));
 }
 
 async function loadPostIntoCompose(postId, asDuplicate = false) {
@@ -497,10 +561,10 @@ async function submitPost(publishImmediately) {
   switchTab("queue");
 }
 
-function startOAuth(platform) {
+function startOAuth(platform, opts = {}) {
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
-    const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase);
+    const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase, opts);
     window.location.assign(url);
   } catch (err) {
     showToast(err.message, true);
@@ -516,8 +580,16 @@ async function handleOAuthPayload(payload) {
     return;
   }
   try {
-    const linked = await completeBrowserOAuth(payload);
-    showToast(`Connected ${linked.length} ${payload.platform} account(s)`);
+    const { accounts: linked, permissionReport } = await completeBrowserOAuth(payload);
+    if (permissionReport?.missing?.length) {
+      const missingText = permissionReport.missing.map((m) => m.label).join(", ");
+      showToast(
+        `Connected ${linked.length} ${payload.platform} account(s), but missing permissions: ${missingText}`,
+        true
+      );
+    } else {
+      showToast(`Connected ${linked.length} ${payload.platform} account(s) with all required permissions`);
+    }
     await refreshAll();
   } catch (err) {
     showToast(err.message, true);
@@ -723,8 +795,11 @@ function wireEvents() {
     const toggleId = e.target.dataset.toggleAcc;
     const delId = e.target.dataset.deleteAcc;
     const reconnectPlat = e.target.dataset.reconnectPlatform;
+    const fixPermPlat = e.target.dataset.fixPermPlatform;
     try {
-      if (reconnectPlat) {
+      if (fixPermPlat) {
+        startOAuth(fixPermPlat, { rerequest: true });
+      } else if (reconnectPlat) {
         startOAuth(reconnectPlat);
       } else if (toggleId) {
         const active = e.target.dataset.nextActive === "true";

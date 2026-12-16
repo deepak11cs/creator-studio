@@ -10,7 +10,7 @@ import {
   sanitizeAccountsForExport,
   postsToCsv,
 } from "../public/db.js";
-import { buildOAuthPopupUrl, isTokenExpired } from "../public/oauth.js";
+import { buildOAuthPopupUrl, evaluatePermissions, isTokenExpired } from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
 import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
 
@@ -160,4 +160,40 @@ test("exports multi-target schedule CSV and validates Google AdSense IDs", () =>
   assert.equal(isValidAdSenseClient("bad-id"), false);
   assert.equal(isValidAdSlot("1234567890"), true);
   assert.equal(isValidAdSlot("abc"), false);
+});
+
+test("evaluates YouTube and Instagram required permissions and flags missing scopes", () => {
+  const ytPartial = evaluatePermissions("youtube", [
+    "https://www.googleapis.com/auth/youtube.readonly",
+  ]);
+  assert.equal(ytPartial.ok, false);
+  assert.equal(ytPartial.canPublish, false);
+  assert.equal(ytPartial.missing.length, 2);
+
+  const ytFull = evaluatePermissions("youtube", [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/youtube.force-ssl",
+  ]);
+  assert.equal(ytFull.ok, true);
+  assert.equal(ytFull.canPublish, true);
+
+  const igPartial = evaluatePermissions("instagram", ["instagram_basic", "pages_show_list"]);
+  assert.equal(igPartial.ok, false);
+  assert.equal(igPartial.canPublish, false);
+  assert.ok(igPartial.missing.some((m) => m.scope === "instagram_content_publish"));
+
+  const mem = new Map();
+  globalThis.sessionStorage = {
+    setItem: (k, v) => mem.set(k, v),
+    getItem: (k) => mem.get(k) ?? null,
+    removeItem: (k) => mem.delete(k),
+  };
+  const rereqUrl = buildOAuthPopupUrl(
+    "instagram",
+    { instagramAppId: "meta-123" },
+    "https://studio.example.com",
+    { rerequest: true }
+  );
+  assert.match(rereqUrl, /auth_type=rerequest/);
 });

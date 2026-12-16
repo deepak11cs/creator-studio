@@ -88,6 +88,14 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
     return { remotePostId: simId, remoteUrl };
   }
 
+  if (account.authMode === "oauth" && account.canPublish === false) {
+    const missing = (account.missingPermissions || [])
+      .map((m) => m.label || m.scope)
+      .join(", ");
+    throw new Error(
+      `Missing required permission(s) for ${account.handle}: ${missing || "publish permission"}. Re-authorize this account in Accounts.`
+    );
+  }
   if (isTokenExpired(account)) {
     throw new Error("Browser OAuth token expired — click Reconnect on this account first");
   }

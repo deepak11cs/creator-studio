@@ -140,6 +140,9 @@ export function normalizeAccountInput(input) {
     active: input.active !== undefined ? Boolean(input.active) : true,
     followerCount: Number(input.followerCount || 0),
     mediaCount: Number(input.mediaCount || 0),
+    grantedPermissions: Array.isArray(input.grantedPermissions) ? input.grantedPermissions : [],
+    missingPermissions: Array.isArray(input.missingPermissions) ? input.missingPermissions : [],
+    canPublish: input.canPublish !== undefined ? Boolean(input.canPublish) : true,
     createdAt: input.createdAt || now,
     updatedAt: now,
   };

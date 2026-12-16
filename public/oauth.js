@@ -1,10 +1,38 @@
 import { store, uid } from "./db.js";
 
+export const REQUIRED_PERMISSIONS = {
+  youtube: [
+    { scope: "https://www.googleapis.com/auth/youtube.upload", label: "Upload & schedule videos", publishCritical: true },
+    { scope: "https://www.googleapis.com/auth/youtube.readonly", label: "Read YouTube channel details", publishCritical: false },
+    { scope: "https://www.googleapis.com/auth/youtube.force-ssl", label: "Manage video status & metadata", publishCritical: false },
+  ],
+  instagram: [
+    { scope: "instagram_basic", label: "Read Instagram profile", publishCritical: false },
+    { scope: "instagram_content_publish", label: "Publish Reels, images & stories", publishCritical: true },
+    { scope: "pages_show_list", label: "List linked Facebook Pages", publishCritical: false },
+    { scope: "pages_read_engagement", label: "Read page insights", publishCritical: false },
+    { scope: "business_management", label: "Access Business Manager accounts", publishCritical: false },
+  ],
+};
+
+export function evaluatePermissions(platform, grantedList = []) {
+  const required = REQUIRED_PERMISSIONS[platform] || [];
+  const grantedSet = new Set((grantedList || []).map((s) => String(s).trim()).filter(Boolean));
+  const missing = required.filter((r) => !grantedSet.has(r.scope));
+  const canPublish = !missing.some((m) => m.publishCritical);
+  return {
+    ok: missing.length === 0,
+    canPublish,
+    granted: [...grantedSet],
+    missing: missing.map(({ scope, label, publishCritical }) => ({ scope, label, publishCritical })),
+  };
+}
+
 function getStorage() {
   return globalThis.localStorage || globalThis.sessionStorage;
 }
 
-export function buildOAuthPopupUrl(platform, settings, origin) {
+export function buildOAuthPopupUrl(platform, settings, origin, { rerequest = false } = {}) {
   const redirectUri = `${origin.replace(/\/$/, "")}/oauth-callback.html`;
   const state = `${platform}:${uid()}`;
   getStorage()?.setItem("cs_oauth_state", state);
@@ -12,13 +40,9 @@ export function buildOAuthPopupUrl(platform, settings, origin) {
   if (platform === "youtube") {
     const clientId = (settings.youtubeClientId || "").trim();
     if (!clientId) {
-      throw new Error("Add your Google OAuth Client ID in Play Store & API Settings first.");
+      throw new Error("Add your Google OAuth Client ID in Settings first.");
     }
-    const scopes = [
-      "https://www.googleapis.com/auth/youtube.upload",
-      "https://www.googleapis.com/auth/youtube.readonly",
-      "https://www.googleapis.com/auth/youtube.force-ssl",
-    ].join(" ");
+    const scopes = REQUIRED_PERMISSIONS.youtube.map((p) => p.scope).join(" ");
     const params = new URLSearchParams({
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -34,21 +58,15 @@ export function buildOAuthPopupUrl(platform, settings, origin) {
   if (platform === "instagram") {
     const appId = (settings.instagramAppId || "").trim();
     if (!appId) {
-      throw new Error("Add your Meta / Instagram App ID in Play Store & API Settings first.");
+      throw new Error("Add your Meta / Instagram App ID in Settings first.");
     }
-    const scopes = [
-      "instagram_basic",
-      "instagram_content_publish",
-      "pages_show_list",
-      "pages_read_engagement",
-      "business_management",
-    ].join(",");
+    const scopes = REQUIRED_PERMISSIONS.instagram.map((p) => p.scope).join(",");
     const params = new URLSearchParams({
       client_id: appId,
       redirect_uri: redirectUri,
       response_type: "token",
       scope: scopes,
-      auth_type: "reauthenticate",
+      auth_type: rerequest ? "rerequest" : "reauthenticate",
       state,
     });
     return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
@@ -57,7 +75,41 @@ export function buildOAuthPopupUrl(platform, settings, origin) {
   throw new Error(`Unsupported platform: ${platform}`);
 }
 
-export async function completeBrowserOAuth({ platform, accessToken, expiresIn, state }) {
+async function fetchYouTubeGrantedScopes(accessToken, callbackScope = "") {
+  const fromCallback = String(callbackScope || "")
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/oauth2/v3/tokeninfo?access_token=${encodeURIComponent(accessToken)}`
+    );
+    if (res.ok) {
+      const info = await res.json();
+      const fromTokenInfo = String(info.scope || "")
+        .split(/\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      return [...new Set([...fromCallback, ...fromTokenInfo])];
+    }
+  } catch {}
+  return fromCallback;
+}
+
+async function fetchInstagramGrantedPermissions(accessToken) {
+  const res = await fetch(
+    `https://graph.facebook.com/v21.0/me/permissions?access_token=${encodeURIComponent(accessToken)}`
+  );
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error?.message || "Failed to verify Instagram permissions");
+  }
+  return (data.data || [])
+    .filter((row) => row.status === "granted")
+    .map((row) => row.permission);
+}
+
+export async function completeBrowserOAuth({ platform, accessToken, expiresIn, state, scope }) {
   const storage = getStorage();
   const expectedState = storage?.getItem("cs_oauth_state");
   if (expectedState && state && expectedState !== state) {
@@ -71,12 +123,24 @@ export async function completeBrowserOAuth({ platform, accessToken, expiresIn, s
     : null;
 
   if (platform === "youtube") {
+    const granted = await fetchYouTubeGrantedScopes(accessToken, scope);
+    const permissionReport = evaluatePermissions("youtube", granted);
+
+    if (!permissionReport.granted.some((s) => s.includes("youtube"))) {
+      const missingLabels = permissionReport.missing.map((m) => m.label).join(", ");
+      throw new Error(`Required YouTube permissions were not granted: ${missingLabels}`);
+    }
+
     const res = await fetch(
       "https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&mine=true",
       { headers: { Authorization: `Bearer ${accessToken}` } }
     );
     const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || "YouTube channel lookup failed");
+    if (!res.ok) {
+      const missingLabels = permissionReport.missing.map((m) => m.label).join(", ");
+      const hint = missingLabels ? ` (Missing permissions: ${missingLabels})` : "";
+      throw new Error((data?.error?.message || "YouTube channel lookup failed") + hint);
+    }
     const items = data.items || [];
     if (!items.length) throw new Error("No YouTube channels found on this Google account");
 
@@ -93,13 +157,19 @@ export async function completeBrowserOAuth({ platform, accessToken, expiresIn, s
         tokenExpiresAt: expiresAt,
         followerCount: Number(item.statistics?.subscriberCount || 0),
         mediaCount: Number(item.statistics?.videoCount || 0),
+        grantedPermissions: permissionReport.granted,
+        missingPermissions: permissionReport.missing,
+        canPublish: permissionReport.canPublish,
       });
       linked.push(acc);
     }
-    return linked;
+    return { accounts: linked, permissionReport };
   }
 
   if (platform === "instagram") {
+    const granted = await fetchInstagramGrantedPermissions(accessToken);
+    const permissionReport = evaluatePermissions("instagram", granted);
+
     const url = new URL("https://graph.facebook.com/v21.0/me/accounts");
     url.searchParams.set(
       "fields",
@@ -110,7 +180,11 @@ export async function completeBrowserOAuth({ platform, accessToken, expiresIn, s
 
     const res = await fetch(url.toString());
     const data = await res.json();
-    if (!res.ok) throw new Error(data?.error?.message || "Instagram account lookup failed");
+    if (!res.ok) {
+      const missingLabels = permissionReport.missing.map((m) => m.label).join(", ");
+      const hint = missingLabels ? ` (Missing permissions: ${missingLabels})` : "";
+      throw new Error((data?.error?.message || "Instagram account lookup failed") + hint);
+    }
 
     const linked = [];
     for (const page of data.data || []) {
@@ -127,13 +201,20 @@ export async function completeBrowserOAuth({ platform, accessToken, expiresIn, s
         tokenExpiresAt: expiresAt,
         followerCount: Number(ig.followers_count || 0),
         mediaCount: Number(ig.media_count || 0),
+        grantedPermissions: permissionReport.granted,
+        missingPermissions: permissionReport.missing,
+        canPublish: permissionReport.canPublish,
       });
       linked.push(acc);
     }
     if (!linked.length) {
-      throw new Error("No Instagram Business/Creator accounts linked to your Facebook Pages");
+      const missingLabels = permissionReport.missing.map((m) => m.label).join(", ");
+      const hint = missingLabels
+        ? `Missing permissions: ${missingLabels}. Re-authorize and grant all requested permissions.`
+        : "No Instagram Business/Creator accounts linked to your Facebook Pages.";
+      throw new Error(hint);
     }
-    return linked;
+    return { accounts: linked, permissionReport };
   }
 
   throw new Error(`Unsupported platform: ${platform}`);

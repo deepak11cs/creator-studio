@@ -26,6 +26,7 @@
       state,
       accessToken: hashParams.get("access_token") || "",
       expiresIn: hashParams.get("expires_in") || "",
+      scope: hashParams.get("scope") || "",
       error: hashParams.get("error") || queryParams.get("error") || "",
       errorDescription: hashParams.get("error_description") || queryParams.get("error_description") || ""
     };
