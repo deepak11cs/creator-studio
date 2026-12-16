@@ -18,7 +18,18 @@ import {
 } from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
 import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
-import { aggregateAudienceMetrics, formatCompactNumber } from "../public/metrics.js";
+import {
+  aggregateAudienceMetrics,
+  buildSevenDayCadence,
+  buildTopContentSeries,
+  filterPostsByAccount,
+  formatCompactNumber,
+} from "../public/metrics.js";
+import {
+  renderCadenceBarChart,
+  renderDonutStatusChart,
+  renderHorizontalBarList,
+} from "../public/charts.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
 
@@ -262,8 +273,55 @@ test("includes SEO files, canonical tags, and version.json for installed app upd
   assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.10.0");
+  assert.equal(ver.version, "0.11.0");
   assert.ok(fs.existsSync(path.join(publicDir, "privacy.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "terms.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "icons", "logo-120.png")));
+});
+
+test("filters metrics by selected account and renders SVG analytics charts", () => {
+  const accounts = [
+    normalizeAccountInput({
+      id: "yt1",
+      platform: "youtube",
+      handle: "yt_one",
+      followerCount: 1000,
+      recentItems: [{ id: "v1", title: "Video One", views: 500, likes: 50, comments: 5 }],
+    }),
+    normalizeAccountInput({
+      id: "ig1",
+      platform: "instagram",
+      handle: "ig_one",
+      followerCount: 2000,
+      recentItems: [{ id: "m1", title: "Reel One", views: 0, likes: 120, comments: 10 }],
+    }),
+  ];
+  const todayIso = new Date().toISOString();
+  const posts = [
+    {
+      id: "p1",
+      title: "Post A",
+      scheduledAt: todayIso,
+      targets: [
+        { accountId: "yt1", platform: "youtube", accountHandle: "yt_one", status: "published", scheduledAt: todayIso, publishedAt: todayIso, metrics: { views: 500, likes: 50, comments: 5 } },
+        { accountId: "ig1", platform: "instagram", accountHandle: "ig_one", status: "scheduled", scheduledAt: todayIso },
+      ],
+    },
+  ];
+
+  assert.equal(filterPostsByAccount(posts, "yt1")[0].targets.length, 1);
+  const ytOnly = aggregateAudienceMetrics(accounts, posts, "yt1");
+  assert.equal(ytOnly.totalAudience, 1000);
+  assert.equal(ytOnly.engagementRate, 11);
+
+  const cadence = buildSevenDayCadence(posts, "all");
+  assert.equal(cadence.length, 7);
+  assert.equal(cadence[0].total, 2);
+
+  const top = buildTopContentSeries(accounts, posts, "yt1");
+  assert.ok(top.length >= 1);
+
+  assert.match(renderDonutStatusChart({ scheduled: 1, published: 2, failed: 0 }), /<svg/);
+  assert.match(renderCadenceBarChart(cadence), /<svg/);
+  assert.match(renderHorizontalBarList([{ label: "Video", value: 100, platform: "youtube" }]), /hbar-fill/);
 });

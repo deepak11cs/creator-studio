@@ -141,6 +141,7 @@ export function normalizeAccountInput(input) {
     followerCount: Number(input.followerCount || 0),
     totalViews: Number(input.totalViews || 0),
     mediaCount: Number(input.mediaCount || 0),
+    recentItems: Array.isArray(input.recentItems) ? input.recentItems : [],
     lastSyncedAt: input.lastSyncedAt || null,
     grantedPermissions: Array.isArray(input.grantedPermissions) ? input.grantedPermissions : [],
     missingPermissions: Array.isArray(input.missingPermissions) ? input.missingPermissions : [],

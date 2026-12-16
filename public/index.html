@@ -46,8 +46,8 @@
   <title>Creator Studio — Free YouTube &amp; Instagram Scheduler</title>
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
+  <header class="topbar">
+    <div class="topbar-inner">
       <div class="brand">
         <img src="./icons/icon-192.png" alt="Creator Studio" class="brand-icon" />
         <div>
@@ -56,11 +56,17 @@
         </div>
       </div>
       <div class="topbar-actions">
-        <span id="offline-pill" class="pill pill-warn hidden">Offline Ready</span>
-        <button id="update-btn" class="btn btn-primary btn-sm hidden" type="button">Update App</button>
-        <button id="install-btn" class="btn btn-primary btn-sm hidden" type="button">Install App</button>
+        <select id="active-account-select" class="account-switcher" aria-label="Viewing account">
+          <option value="all">All Accounts (0)</option>
+        </select>
+        <span id="offline-pill" class="pill pill-warn hidden">Offline</span>
+        <button id="update-btn" class="btn btn-primary btn-sm hidden" type="button">Update</button>
+        <button id="install-btn" class="btn btn-primary btn-sm hidden" type="button">Install</button>
       </div>
-    </header>
+    </div>
+  </header>
+
+  <div class="app-shell">
 
     <nav class="desktop-nav" aria-label="Primary">
       <button class="nav-btn active" data-tab="queue" type="button">Queue</button>
@@ -238,17 +244,41 @@
       <!-- METRICS TAB -->
       <section id="tab-metrics" class="tab-panel">
         <div class="section-head">
-          <h2>Free Channel &amp; Post Metrics</h2>
+          <div>
+            <h2>Analytics &amp; Free Metrics</h2>
+            <span id="metrics-scope-label" class="muted">Showing all connected accounts</span>
+          </div>
           <button id="refresh-metrics-btn" class="btn btn-primary btn-sm" type="button">Sync Live Metrics</button>
         </div>
-        <div id="metrics-summary-cards" class="stats-grid"></div>
+
+        <div id="metrics-summary-cards" class="stats-grid metrics-kpis"></div>
+
+        <div class="charts-grid">
+          <div class="panel-card chart-card">
+            <h3 style="margin-top:0">Audience &amp; Reach</h3>
+            <div id="chart-audience"></div>
+          </div>
+          <div class="panel-card chart-card">
+            <h3 style="margin-top:0">Delivery Breakdown</h3>
+            <div id="chart-delivery"></div>
+          </div>
+          <div class="panel-card chart-card">
+            <h3 style="margin-top:0">7-Day Publishing Cadence</h3>
+            <div id="chart-cadence"></div>
+          </div>
+          <div class="panel-card chart-card">
+            <h3 style="margin-top:0">Top Performing Content</h3>
+            <div id="chart-top-content"></div>
+          </div>
+        </div>
+
         <div class="section-head" style="margin-top:8px">
-          <h3 style="margin:0">Per-Account Audience &amp; Views</h3>
+          <h3 style="margin:0">Per-Account Breakdown</h3>
           <span class="muted">Live YouTube &amp; Instagram stats</span>
         </div>
         <div id="metrics-accounts-list" class="card-stack" style="margin-bottom:16px"></div>
         <div class="section-head">
-          <h3 style="margin:0">Published Post Performance</h3>
+          <h3 style="margin:0">Recent &amp; Published Content</h3>
           <span class="muted">Views, likes &amp; comments</span>
         </div>
         <div id="metrics-posts-list" class="card-stack"></div>

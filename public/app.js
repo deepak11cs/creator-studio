@@ -10,12 +10,20 @@ import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 import {
   aggregateAudienceMetrics,
+  buildSevenDayCadence,
+  buildTopContentSeries,
+  filterPostsByAccount,
   formatCompactNumber,
   refreshAllAccountMetrics,
   refreshPublishedPostMetrics,
 } from "./metrics.js";
+import {
+  renderCadenceBarChart,
+  renderDonutStatusChart,
+  renderHorizontalBarList,
+} from "./charts.js";
 
-const APP_VERSION = "0.10.0";
+const APP_VERSION = "0.11.0";
 const ENABLE_INSTAGRAM = true;
 
 const state = {
@@ -23,6 +31,7 @@ const state = {
   posts: [],
   templates: [],
   settings: null,
+  activeAccountId: "all",
   postStatusFilter: "",
   accountPlatformFilter: "",
   accountSearch: "",
@@ -124,27 +133,15 @@ async function refreshAll() {
   state.posts = posts;
   state.templates = templates;
 
-  const ytCount = accounts.filter((a) => a.platform === "youtube").length;
-  const igCount = accounts.filter((a) => a.platform === "instagram").length;
-  let scheduled = 0;
-  let published = 0;
-  let failed = 0;
-  for (const p of posts) {
-    for (const t of p.targets) {
-      if (t.status === "scheduled" || t.status === "publishing") scheduled++;
-      else if (t.status === "published") published++;
-      else if (t.status === "failed") failed++;
-    }
+  if (
+    state.activeAccountId !== "all" &&
+    !accounts.some((a) => a.id === state.activeAccountId)
+  ) {
+    state.activeAccountId = "all";
   }
 
-  $("stat-accounts").textContent = accounts.length;
-  $("stat-accounts-split").textContent = ENABLE_INSTAGRAM
-    ? `${ytCount} YT · ${igCount} IG (Unlimited)`
-    : `${ytCount} YouTube channel${ytCount === 1 ? "" : "s"} (Unlimited)`;
-  $("stat-scheduled").textContent = scheduled;
-  $("stat-published").textContent = published;
-  $("stat-failed").textContent = failed;
-
+  renderActiveAccountSelect();
+  renderOverviewStats();
   renderQueue();
   renderCalendar();
   renderMetrics();
@@ -152,6 +149,52 @@ async function refreshAll() {
   renderTargetPicker();
   renderTemplatesSelect();
   renderGlobalPermissionAlert();
+}
+
+function renderActiveAccountSelect() {
+  const sel = $("active-account-select");
+  if (!sel) return;
+  const opts = [
+    `<option value="all">All Accounts (${state.accounts.length})</option>`,
+    ...state.accounts.map(
+      (a) =>
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.platform.toUpperCase())} · ${escapeHtml(a.displayName)} (${escapeHtml(a.handle)})</option>`
+    ),
+  ];
+  sel.innerHTML = opts.join("");
+  sel.value = state.activeAccountId;
+}
+
+function renderOverviewStats() {
+  const scopedAccounts =
+    state.activeAccountId === "all"
+      ? state.accounts
+      : state.accounts.filter((a) => a.id === state.activeAccountId);
+  const scopedPosts = filterPostsByAccount(state.posts, state.activeAccountId);
+
+  const ytCount = scopedAccounts.filter((a) => a.platform === "youtube").length;
+  const igCount = scopedAccounts.filter((a) => a.platform === "instagram").length;
+  let scheduled = 0;
+  let published = 0;
+  let failed = 0;
+  for (const p of scopedPosts) {
+    for (const t of p.targets) {
+      if (t.status === "scheduled" || t.status === "publishing") scheduled++;
+      else if (t.status === "published") published++;
+      else if (t.status === "failed") failed++;
+    }
+  }
+
+  $("stat-accounts").textContent = scopedAccounts.length;
+  $("stat-accounts-split").textContent =
+    state.activeAccountId === "all"
+      ? ENABLE_INSTAGRAM
+        ? `${ytCount} YT · ${igCount} IG (Unlimited)`
+        : `${ytCount} YouTube channel${ytCount === 1 ? "" : "s"} (Unlimited)`
+      : scopedAccounts[0]?.handle || "Selected account";
+  $("stat-scheduled").textContent = scheduled;
+  $("stat-published").textContent = published;
+  $("stat-failed").textContent = failed;
 }
 
 function renderGlobalPermissionAlert() {
@@ -240,7 +283,8 @@ async function loadSettingsAndReadiness() {
 function renderQueue() {
   const root = $("queue-list");
   const filter = state.postStatusFilter;
-  const items = state.posts.filter((p) => !filter || p.targets.some((t) => t.status === filter));
+  const scoped = filterPostsByAccount(state.posts, state.activeAccountId);
+  const items = scoped.filter((p) => !filter || p.targets.some((t) => t.status === filter));
 
   if (!items.length) {
     root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Create</strong> to schedule on YouTube &amp; Instagram.</div>`;
@@ -288,12 +332,13 @@ function renderQueue() {
 
 function renderCalendar() {
   const root = $("calendar-list");
-  if (!state.posts.length) {
-    root.innerHTML = `<div class="panel-card muted">Calendar is empty.</div>`;
+  const scoped = filterPostsByAccount(state.posts, state.activeAccountId);
+  if (!scoped.length) {
+    root.innerHTML = `<div class="panel-card muted">Calendar is empty for this selection.</div>`;
     return;
   }
   const byDay = new Map();
-  for (const p of state.posts) {
+  for (const p of scoped) {
     const day = new Date(p.scheduledAt).toLocaleDateString(undefined, {
       weekday: "short",
       month: "short",
@@ -329,35 +374,90 @@ function renderCalendar() {
 }
 
 function renderMetrics() {
-  const agg = aggregateAudienceMetrics(state.accounts, state.posts);
+  const accountId = state.activeAccountId || "all";
+  const scopedAccounts =
+    accountId === "all" ? state.accounts : state.accounts.filter((a) => a.id === accountId);
+  const activeAccount = accountId === "all" ? null : scopedAccounts[0];
+
+  $("metrics-scope-label").textContent = activeAccount
+    ? `Viewing: ${activeAccount.displayName} (${activeAccount.handle})`
+    : `Showing all ${state.accounts.length} connected account(s)`;
+
+  const agg = aggregateAudienceMetrics(state.accounts, state.posts, accountId);
   $("metrics-summary-cards").innerHTML = `
     <div class="stat-card">
-      <span class="stat-label">Total Audience</span>
+      <span class="stat-label">Audience</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.totalAudience))}</strong>
       <span class="stat-sub">${escapeHtml(formatCompactNumber(agg.youtubeSubscribers))} YT · ${escapeHtml(formatCompactNumber(agg.instagramFollowers))} IG</span>
     </div>
     <div class="stat-card">
-      <span class="stat-label">Channel Views</span>
+      <span class="stat-label">Total Channel Views</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.youtubeViews))}</strong>
-      <span class="stat-sub">${agg.youtubeVideos} YouTube videos</span>
+      <span class="stat-sub">${agg.youtubeVideos} YouTube · ${agg.instagramPosts} IG</span>
     </div>
     <div class="stat-card">
-      <span class="stat-label">Tracked Post Views</span>
-      <strong class="stat-value accent-ok">${escapeHtml(formatCompactNumber(agg.trackedPostViews))}</strong>
-      <span class="stat-sub">${agg.publishedCount} published posts</span>
+      <span class="stat-label">Engagement Rate</span>
+      <strong class="stat-value accent-ok">${agg.engagementRate}%</strong>
+      <span class="stat-sub">Likes + comments vs reach</span>
     </div>
     <div class="stat-card">
-      <span class="stat-label">Post Engagement</span>
+      <span class="stat-label">Avg Views / Video</span>
+      <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.avgViewsPerItem))}</strong>
+      <span class="stat-sub">Across ${agg.recentItemCount} recent item(s)</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Tracked Likes</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.trackedLikes))}</strong>
-      <span class="stat-sub">Likes · ${escapeHtml(formatCompactNumber(agg.trackedComments))} comments</span>
+      <span class="stat-sub">Recent + published content</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Tracked Comments</span>
+      <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.trackedComments))}</strong>
+      <span class="stat-sub">Recent + published content</span>
     </div>
   `;
 
+  // Audience horizontal bar chart
+  const audienceItems = scopedAccounts
+    .map((a) => ({
+      label: `${a.displayName} (${a.handle})`,
+      value: Number(a.followerCount || 0),
+      platform: a.platform,
+      valueText: `${formatCompactNumber(a.followerCount)} ${a.platform === "youtube" ? "subs" : "followers"}`,
+    }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 6);
+  $("chart-audience").innerHTML = renderHorizontalBarList(audienceItems, {
+    emptyText: "Connect an account and tap Sync Live Metrics.",
+  });
+
+  // Delivery breakdown donut
+  $("chart-delivery").innerHTML = renderDonutStatusChart({
+    scheduled: agg.scheduledCount,
+    published: agg.publishedCount,
+    failed: agg.failedCount,
+  });
+
+  // 7-day publishing cadence bar chart
+  const cadence = buildSevenDayCadence(state.posts, accountId);
+  $("chart-cadence").innerHTML = renderCadenceBarChart(cadence);
+
+  // Top performing content bars
+  const topContent = buildTopContentSeries(state.accounts, state.posts, accountId).map((item) => ({
+    label: item.label,
+    value: item.views > 0 ? item.views : item.engagement,
+    platform: item.platform,
+    valueText: `${formatCompactNumber(item.views)} views · ${formatCompactNumber(item.likes)} likes`,
+  }));
+  $("chart-top-content").innerHTML = renderHorizontalBarList(topContent, {
+    emptyText: "Sync Live Metrics or publish posts to rank content.",
+  });
+
   const accRoot = $("metrics-accounts-list");
-  if (!state.accounts.length) {
+  if (!scopedAccounts.length) {
     accRoot.innerHTML = `<div class="panel-card muted">Connect YouTube or Instagram accounts to view free channel &amp; profile metrics.</div>`;
   } else {
-    accRoot.innerHTML = state.accounts
+    accRoot.innerHTML = scopedAccounts
       .map((a) => {
         const audienceLabel = a.platform === "youtube" ? "subscribers" : "followers";
         const viewsLine =
@@ -387,34 +487,56 @@ function renderMetrics() {
   }
 
   const postRoot = $("metrics-posts-list");
-  const publishedTargets = [];
-  for (const p of state.posts) {
-    for (const t of p.targets || []) {
-      if (t.status === "published") publishedTargets.push({ post: p, target: t });
+  const contentRows = [];
+  for (const a of scopedAccounts) {
+    for (const item of a.recentItems || []) {
+      contentRows.push({
+        title: item.title,
+        subtitle: `${a.platform.toUpperCase()} ${a.handle}`,
+        views: item.views || 0,
+        likes: item.likes || 0,
+        comments: item.comments || 0,
+        url: item.url || "",
+      });
     }
   }
-  if (!publishedTargets.length) {
-    postRoot.innerHTML = `<div class="panel-card muted">No published posts yet. Published YouTube videos &amp; Instagram posts show views, likes, and comments here.</div>`;
+  for (const p of filterPostsByAccount(state.posts, accountId)) {
+    for (const t of p.targets || []) {
+      if (t.status === "published") {
+        const m = t.metrics || {};
+        contentRows.push({
+          title: p.title,
+          subtitle: `${t.platform.toUpperCase()} ${t.accountHandle} (Scheduled)`,
+          views: m.views || 0,
+          likes: m.likes || 0,
+          comments: m.comments || 0,
+          url: t.remoteUrl || "",
+        });
+      }
+    }
+  }
+
+  if (!contentRows.length) {
+    postRoot.innerHTML = `<div class="panel-card muted">No recent or published content yet. Tap <strong>Sync Live Metrics</strong> to fetch your latest videos/posts.</div>`;
   } else {
-    postRoot.innerHTML = publishedTargets
-      .map(({ post, target }) => {
-        const m = target.metrics || {};
-        return `
+    postRoot.innerHTML = contentRows
+      .map(
+        (row) => `
           <div class="panel-card" style="margin-bottom:0">
             <div class="card-top">
               <div>
-                <strong>${escapeHtml(post.title)}</strong>
-                <div class="muted">${escapeHtml(target.platform.toUpperCase())} ${escapeHtml(target.accountHandle)}</div>
+                <strong>${escapeHtml(row.title)}</strong>
+                <div class="muted">${escapeHtml(row.subtitle)}${row.url ? ` · <a href="${escapeHtml(row.url)}" target="_blank" rel="noopener">Open</a>` : ""}</div>
               </div>
               <div class="badges">
-                <span class="pill">${escapeHtml(formatCompactNumber(m.views || 0))} views</span>
-                <span class="pill pill-ok">${escapeHtml(formatCompactNumber(m.likes || 0))} likes</span>
-                <span class="pill">${escapeHtml(formatCompactNumber(m.comments || 0))} comments</span>
+                <span class="pill">${escapeHtml(formatCompactNumber(row.views))} views</span>
+                <span class="pill pill-ok">${escapeHtml(formatCompactNumber(row.likes))} likes</span>
+                <span class="pill">${escapeHtml(formatCompactNumber(row.comments))} comments</span>
               </div>
             </div>
           </div>
-        `;
-      })
+        `
+      )
       .join("");
   }
 }
@@ -567,6 +689,11 @@ function resetComposeForm() {
   $("compose-heading").textContent = "Schedule New Content";
   $("compose-reset-btn").classList.add("hidden");
   $("save-schedule-btn").textContent = "Schedule Post";
+  try {
+    const savedActive = localStorage.getItem("cs_active_account");
+    if (savedActive) state.activeAccountId = savedActive;
+  } catch {}
+
   $("post-scheduled-at").value = toLocalInputValue();
   state.selectedAccountIds.clear();
   updateComposeCounters();
@@ -757,6 +884,21 @@ function downloadTextFile(filename, content, mime = "application/json") {
 }
 
 function wireEvents() {
+  $("active-account-select").addEventListener("change", (e) => {
+    state.activeAccountId = e.target.value || "all";
+    try {
+      localStorage.setItem("cs_active_account", state.activeAccountId);
+    } catch {}
+    if (state.activeAccountId !== "all" && !$("edit-post-id").value) {
+      state.selectedAccountIds = new Set([state.activeAccountId]);
+      renderTargetPicker();
+    }
+    renderOverviewStats();
+    renderQueue();
+    renderCalendar();
+    renderMetrics();
+  });
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -1277,6 +1419,11 @@ function registerUpdatableServiceWorker() {
 async function init() {
   registerUpdatableServiceWorker();
   if (!navigator.onLine) $("offline-pill").classList.remove("hidden");
+
+  try {
+    const savedActive = localStorage.getItem("cs_active_account");
+    if (savedActive) state.activeAccountId = savedActive;
+  } catch {}
 
   $("post-scheduled-at").value = toLocalInputValue();
   wireEvents();
