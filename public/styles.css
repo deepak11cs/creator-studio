@@ -337,6 +337,55 @@ input:focus, select:focus, textarea:focus {
 .checklist { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
 code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
 
+.template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.template-bar select { flex: 1; min-width: 180px; }
+
+.media-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.media-preview video, .media-preview img {
+  max-height: 220px;
+  width: auto;
+  max-width: 100%;
+  border-radius: 10px;
+  background: #000;
+}
+
+.ad-slot-wrap { margin-top: 16px; }
+.ad-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ad-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ad-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
 @media (max-width: 720px) {
   .app-shell { padding-bottom: calc(96px + env(safe-area-inset-bottom)); }
   .desktop-nav { display: none; }

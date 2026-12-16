@@ -3,9 +3,16 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-import { normalizeAccountInput, buildScheduledPostRecord } from "../public/db.js";
+import {
+  normalizeAccountInput,
+  buildScheduledPostRecord,
+  sanitizeAccountView,
+  sanitizeAccountsForExport,
+  postsToCsv,
+} from "../public/db.js";
 import { buildOAuthPopupUrl, isTokenExpired } from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
+import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
 
@@ -110,4 +117,47 @@ test("validates PWA manifest, service worker, icons, and Play Store assetlinks.j
   assert.equal(assetlinks[0].target.namespace, "android_app");
   assert.ok(fs.existsSync(path.join(publicDir, "sw.js")));
   assert.ok(fs.existsSync(path.join(publicDir, "oauth-callback.html")));
+});
+
+test("never exposes OAuth tokens in UI account views or exported backups", () => {
+  const raw = {
+    id: "acc-1",
+    platform: "youtube",
+    handle: "@creator",
+    displayName: "Creator",
+    accessToken: "ya29.super-secret-token",
+    accessTokenEnc: { iv: "abc", ct: "def" },
+  };
+  const view = sanitizeAccountView(raw);
+  assert.equal(view.hasToken, true);
+  assert.equal("accessToken" in view, false);
+  assert.equal("accessTokenEnc" in view, false);
+
+  const exported = sanitizeAccountsForExport([raw]);
+  assert.equal("accessToken" in exported[0], false);
+  assert.equal("accessTokenEnc" in exported[0], false);
+});
+
+test("exports multi-target schedule CSV and validates Google AdSense IDs", () => {
+  const accounts = [
+    normalizeAccountInput({ id: "a1", platform: "youtube", handle: "yt_one" }),
+    normalizeAccountInput({ id: "a2", platform: "instagram", handle: "ig_two" }),
+  ];
+  const post = buildScheduledPostRecord(
+    {
+      title: 'Launch "Episode 1"',
+      scheduledAt: "2030-05-01T10:00:00.000Z",
+      accountIds: ["a1", "a2"],
+    },
+    accounts
+  );
+  const csv = postsToCsv([post]);
+  const lines = csv.split("\n");
+  assert.equal(lines.length, 3);
+  assert.match(lines[1], /Launch ""Episode 1""/);
+
+  assert.equal(isValidAdSenseClient("ca-pub-1234567890123456"), true);
+  assert.equal(isValidAdSenseClient("bad-id"), false);
+  assert.equal(isValidAdSlot("1234567890"), true);
+  assert.equal(isValidAdSlot("abc"), false);
 });

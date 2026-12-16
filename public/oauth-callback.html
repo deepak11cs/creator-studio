@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="referrer" content="no-referrer" />
   <title>Connecting Account...</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0b0e14; color: #f1f5f9; display: grid; place-items: center; min-height: 100vh; margin: 0; }
@@ -12,6 +13,11 @@
   <script>
     const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
     const queryParams = new URLSearchParams(location.search);
+    // Strip token fragment from browser history immediately
+    try {
+      history.replaceState(null, "", location.pathname);
+    } catch {}
+
     const state = hashParams.get("state") || queryParams.get("state") || "";
     const platform = state.split(":")[0] || "";
     const payload = {

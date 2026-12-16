@@ -75,7 +75,7 @@ async function ensurePublicMediaUrl(post, settings) {
 }
 
 export async function publishTarget(post, target, { useNativeYouTubeSchedule = false } = {}) {
-  const account = await store.getAccount(target.accountId);
+  const account = await store.getAccountWithSecret(target.accountId);
   if (!account) throw new Error("Connected account no longer exists");
   if (!account.active) throw new Error("Account is paused");
 

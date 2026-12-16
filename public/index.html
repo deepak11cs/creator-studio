@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#0b0e14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Installable web app to schedule YouTube and Instagram content across unlimited accounts." />
+  <meta name="description" content="Installable web app to schedule YouTube and Instagram content across unlimited connected accounts." />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -32,10 +33,10 @@
 
     <nav class="desktop-nav" aria-label="Primary">
       <button class="nav-btn active" data-tab="queue" type="button">Queue</button>
-      <button class="nav-btn" data-tab="compose" type="button">+ Schedule</button>
+      <button class="nav-btn" data-tab="compose" type="button">+ Create</button>
       <button class="nav-btn" data-tab="calendar" type="button">Calendar</button>
       <button class="nav-btn" data-tab="accounts" type="button">Accounts</button>
-      <button class="nav-btn" data-tab="settings" type="button">Play Store &amp; API</button>
+      <button class="nav-btn" data-tab="settings" type="button">Settings</button>
     </nav>
 
     <main class="main-content">
@@ -71,9 +72,11 @@
             <button class="chip" data-status="scheduled" type="button">Scheduled</button>
             <button class="chip" data-status="published" type="button">Published</button>
             <button class="chip" data-status="failed" type="button">Failed</button>
+            <button id="export-csv-btn" class="btn btn-ghost btn-xs" type="button">Export CSV</button>
           </div>
         </div>
         <div id="queue-list" class="card-stack"></div>
+        <div id="ad-slot-queue" class="ad-slot-wrap hidden" aria-label="Sponsored advertisement"></div>
       </section>
 
       <!-- COMPOSE TAB -->
@@ -87,13 +90,27 @@
           <input type="hidden" id="edit-post-id" />
 
           <div class="field full">
-            <label for="post-title">Title / Hook *</label>
+            <div class="targets-header">
+              <label for="post-title">Title / Hook *</label>
+              <span id="title-counter" class="muted">0 / 100 YT</span>
+            </div>
             <input id="post-title" type="text" required placeholder="e.g. Behind the scenes of our new studio" />
           </div>
 
           <div class="field full">
-            <label for="post-caption">Description / Caption</label>
+            <div class="targets-header">
+              <label for="post-caption">Description / Caption</label>
+              <span id="caption-counter" class="muted">0 / 2200 IG · 5000 YT</span>
+            </div>
             <textarea id="post-caption" rows="4" placeholder="Write your YouTube description or Instagram caption..."></textarea>
+            <div class="template-bar">
+              <select id="template-select" aria-label="Caption templates">
+                <option value="">Insert saved caption/hashtag template...</option>
+              </select>
+              <button id="apply-template-btn" class="btn btn-secondary btn-xs" type="button">Apply</button>
+              <button id="save-template-btn" class="btn btn-ghost btn-xs" type="button">Save as Template</button>
+              <button id="delete-template-btn" class="btn btn-danger btn-xs hidden" type="button">Delete</button>
+            </div>
           </div>
 
           <div class="field">
@@ -117,7 +134,10 @@
           </div>
 
           <div class="field full">
-            <label for="post-tags">Tags / Hashtags (comma-separated)</label>
+            <div class="targets-header">
+              <label for="post-tags">Tags / Hashtags (comma-separated)</label>
+              <span id="hashtag-counter" class="muted">0 / 30 IG tags</span>
+            </div>
             <input id="post-tags" type="text" placeholder="creator, vlog, reels, shorts" />
           </div>
 
@@ -128,6 +148,7 @@
                 <input id="media-file-input" type="file" accept="video/*,image/*" />
                 <span id="upload-status" class="muted"></span>
               </div>
+              <div id="media-preview" class="media-preview hidden"></div>
               <input id="post-media-asset-id" type="hidden" />
               <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video/image URL (required for Instagram unless Cloudinary preset set)" />
             </div>
@@ -138,6 +159,8 @@
             <div class="schedule-row">
               <input id="post-scheduled-at" type="datetime-local" required />
               <button class="btn btn-ghost btn-sm preset-time" data-hours="1" type="button">+1h</button>
+              <button class="btn btn-ghost btn-sm preset-clock" data-hour="18" data-days="0" type="button">Today 6 PM</button>
+              <button class="btn btn-ghost btn-sm preset-clock" data-hour="9" data-days="1" type="button">Tom 9 AM</button>
               <button class="btn btn-ghost btn-sm preset-time" data-hours="24" type="button">+24h</button>
             </div>
             <label class="inline-check">
@@ -184,7 +207,7 @@
 
         <div class="panel-card">
           <h3>Connect in Browser</h3>
-          <p class="muted">Tap a platform to sign in directly in your browser and connect any number of channels or accounts.</p>
+          <p class="muted">Tap a platform to sign in directly in your browser and connect any number of channels or accounts. Tokens are AES-GCM encrypted on-device and never exposed to ads or backups.</p>
           <div class="oauth-connect-row" style="margin-top:10px">
             <button id="oauth-yt-btn" class="btn btn-yt" type="button">Connect YouTube</button>
             <button id="oauth-ig-btn" class="btn btn-ig" type="button">Connect Instagram</button>
@@ -193,7 +216,7 @@
 
         <details class="panel-card">
           <summary style="cursor:pointer;font-weight:600">Advanced: Sandbox or Manual Access Token</summary>
-          <p class="muted" style="margin-top:8px">All connected accounts stay securely on your device with no limits. Add Sandbox accounts for testing or paste an API token.</p>
+          <p class="muted" style="margin-top:8px">All connected accounts stay securely encrypted on your device with no limits. Add Sandbox accounts for testing or paste an API token.</p>
           <form id="manual-account-form" class="form-grid compact">
             <div class="field">
               <label for="acc-platform">Platform</label>
@@ -234,7 +257,7 @@
       <!-- SETTINGS & PLAY STORE TAB -->
       <section id="tab-settings" class="tab-panel">
         <div class="section-head">
-          <h2>OAuth &amp; Google Play Store Readiness</h2>
+          <h2>OAuth, Ads &amp; Play Store Settings</h2>
         </div>
 
         <div id="pwa-readiness-card" class="panel-card"></div>
@@ -271,11 +294,31 @@
             <input id="set-twa-fps" type="text" placeholder="AA:BB:CC:..." />
           </div>
 
+          <h3 class="full" style="margin:6px 0 0">Non-Invasive Google Ads (AdSense)</h3>
+          <div class="field">
+            <label for="set-ad-client">Google AdSense Publisher ID</label>
+            <input id="set-ad-client" type="text" placeholder="ca-pub-xxxxxxxxxxxxxxxx" />
+          </div>
+          <div class="field">
+            <label for="set-ad-slot">AdSense Ad Slot ID</label>
+            <input id="set-ad-slot" type="text" placeholder="1234567890" />
+          </div>
+          <div class="field full">
+            <label class="inline-check">
+              <input id="set-ads-enabled" type="checkbox" checked />
+              <span>Show non-invasive Sponsored banner below Queue (never during Compose or OAuth)</span>
+            </label>
+          </div>
+
           <div class="field full form-actions">
             <button class="btn btn-primary" type="submit">Save Configuration</button>
             <button id="check-update-btn" class="btn btn-secondary" type="button">Check for Updates</button>
             <button id="download-assetlinks-btn" class="btn btn-secondary" type="button">Download assetlinks.json</button>
-            <button id="export-backup-btn" class="btn btn-ghost" type="button">Export JSON Backup</button>
+            <button id="export-backup-btn" class="btn btn-ghost" type="button">Export Safe Backup</button>
+            <label class="btn btn-ghost" style="cursor:pointer">
+              Import Backup
+              <input id="import-backup-input" type="file" accept="application/json" class="hidden" />
+            </label>
           </div>
         </form>
       </section>

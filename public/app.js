@@ -1,12 +1,14 @@
-import { store } from "./db.js";
+import { store, sanitizeAccountsForExport, postsToCsv } from "./db.js";
 import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oauth.js";
 import { publishTarget } from "./publishers.js";
+import { renderNonInvasiveAd } from "./ads.js";
 
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.4.0";
 
 const state = {
   accounts: [],
   posts: [],
+  templates: [],
   settings: null,
   postStatusFilter: "",
   accountPlatformFilter: "",
@@ -17,6 +19,7 @@ const state = {
   swRegistration: null,
   waitingWorker: null,
   schedulerBusy: false,
+  previewObjectUrl: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -52,10 +55,55 @@ function switchTab(tab) {
   if (location.hash !== `#${tab}`) history.replaceState(null, "", `#${tab}`);
 }
 
+function updateComposeCounters() {
+  const titleLen = $("post-title").value.length;
+  const captionLen = $("post-caption").value.length;
+  const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+
+  $("title-counter").textContent = `${titleLen} / 100 YT`;
+  $("title-counter").style.color = titleLen > 100 ? "var(--err)" : "";
+
+  $("caption-counter").textContent = `${captionLen} / 2200 IG · 5000 YT`;
+  $("caption-counter").style.color = captionLen > 2200 ? "var(--warn)" : "";
+
+  $("hashtag-counter").textContent = `${tags.length} / 30 IG tags`;
+  $("hashtag-counter").style.color = tags.length > 30 ? "var(--err)" : "";
+}
+
+function clearMediaPreview() {
+  if (state.previewObjectUrl) {
+    URL.revokeObjectURL(state.previewObjectUrl);
+    state.previewObjectUrl = null;
+  }
+  const box = $("media-preview");
+  box.innerHTML = "";
+  box.classList.add("hidden");
+}
+
+function showMediaPreview(fileOrBlob, label) {
+  clearMediaPreview();
+  if (!fileOrBlob) return;
+  const url = URL.createObjectURL(fileOrBlob);
+  state.previewObjectUrl = url;
+  const box = $("media-preview");
+  const isVideo = (fileOrBlob.type || "").startsWith("video/");
+  const mb = ((fileOrBlob.size || 0) / (1024 * 1024)).toFixed(2);
+  box.innerHTML = `
+    ${isVideo ? `<video src="${url}" controls muted playsinline></video>` : `<img src="${url}" alt="Media preview" />`}
+    <span class="muted">${escapeHtml(label || "Attached media")} (${mb} MB)</span>
+  `;
+  box.classList.remove("hidden");
+}
+
 async function refreshAll() {
-  const [accounts, posts] = await Promise.all([store.listAccounts(), store.listPosts()]);
+  const [accounts, posts, templates] = await Promise.all([
+    store.listAccounts(),
+    store.listPosts(),
+    store.listTemplates(),
+  ]);
   state.accounts = accounts;
   state.posts = posts;
+  state.templates = templates;
 
   const ytCount = accounts.filter((a) => a.platform === "youtube").length;
   const igCount = accounts.filter((a) => a.platform === "instagram").length;
@@ -80,6 +128,18 @@ async function refreshAll() {
   renderCalendar();
   renderAccounts();
   renderTargetPicker();
+  renderTemplatesSelect();
+}
+
+function renderTemplatesSelect() {
+  const sel = $("template-select");
+  const current = sel.value;
+  sel.innerHTML = `<option value="">Insert saved caption/hashtag template...</option>` +
+    state.templates
+      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`)
+      .join("");
+  if (state.templates.some((t) => t.id === current)) sel.value = current;
+  $("delete-template-btn").classList.toggle("hidden", !sel.value);
 }
 
 async function loadSettingsAndReadiness() {
@@ -92,6 +152,9 @@ async function loadSettingsAndReadiness() {
   $("set-cld-preset").value = settings.cloudinaryUploadPreset || "";
   $("set-twa-pkg").value = settings.twaPackageName || "app.creatorstudio.twa";
   $("set-twa-fps").value = (settings.twaSha256Fingerprints || []).join(", ");
+  $("set-ad-client").value = settings.adsenseClientId || "";
+  $("set-ad-slot").value = settings.adsenseSlotId || "";
+  $("set-ads-enabled").checked = settings.adsEnabled !== false;
 
   const appBase = new URL(".", location.href).href.replace(/\/$/, "");
   document.querySelectorAll(".origin-preview").forEach((el) => {
@@ -103,6 +166,7 @@ async function loadSettingsAndReadiness() {
 
   const isHttps = location.protocol === "https:";
   const hasFps = (settings.twaSha256Fingerprints || []).length > 0;
+  const hasCrypto = Boolean(globalThis.crypto?.subtle);
   let assetlinksLive = false;
   try {
     const res = await fetch(`${location.origin}/.well-known/assetlinks.json`, { cache: "no-store" });
@@ -118,6 +182,7 @@ async function loadSettingsAndReadiness() {
   $("pwa-readiness-card").innerHTML = `
     <h3>Play Store &amp; App Readiness <span class="pill">v${APP_VERSION}</span></h3>
     <ul class="checklist">
+      <li>${hasCrypto ? "🔒" : "⚠️"} Token Protection: ${hasCrypto ? "AES-GCM 256-bit on-device encryption active (isolated from ads &amp; backups)" : "Web Crypto unavailable"}</li>
       <li>${isHttps ? "✅" : "⚠️"} HTTPS Origin (required for Play Store TWA &amp; OAuth): <code>${escapeHtml(appBase)}</code></li>
       <li>✅ Web App Manifest: <a href="./manifest.webmanifest" target="_blank">manifest.webmanifest</a></li>
       <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
@@ -126,6 +191,8 @@ async function loadSettingsAndReadiness() {
       <li>${settings.instagramAppId ? "✅" : "ℹ️"} Instagram OAuth: ${settings.instagramAppId ? "Configured" : "Add Meta App ID below or use Sandbox/Token"}</li>
     </ul>
   `;
+
+  await renderNonInvasiveAd($("ad-slot-queue"), settings);
 }
 
 function renderQueue() {
@@ -134,7 +201,7 @@ function renderQueue() {
   const items = state.posts.filter((p) => !filter || p.targets.some((t) => t.status === filter));
 
   if (!items.length) {
-    root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Compose</strong> to schedule across YouTube &amp; Instagram.</div>`;
+    root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Create</strong> to schedule across YouTube &amp; Instagram.</div>`;
     return;
   }
 
@@ -164,6 +231,7 @@ function renderQueue() {
             </div>
             <div class="badges">
               ${canPublish ? `<button class="btn btn-primary btn-xs" data-publish-id="${escapeHtml(p.id)}" type="button">Publish Now</button>` : ""}
+              <button class="btn btn-secondary btn-xs" data-duplicate-id="${escapeHtml(p.id)}" type="button">Duplicate</button>
               <button class="btn btn-secondary btn-xs" data-edit-id="${escapeHtml(p.id)}" type="button">Edit</button>
               <button class="btn btn-danger btn-xs" data-delete-post-id="${escapeHtml(p.id)}" type="button">Delete</button>
             </div>
@@ -230,7 +298,7 @@ function renderAccounts() {
   });
 
   if (!list.length) {
-    root.innerHTML = `<div class="panel-card muted">No matching accounts. Connect unlimited YouTube channels and Instagram accounts above.</div>`;
+    root.innerHTML = `<div class="panel-card muted">No matching accounts. Tap Connect YouTube or Connect Instagram above.</div>`;
     return;
   }
 
@@ -246,6 +314,7 @@ function renderAccounts() {
               <span class="pill ${a.platform === "youtube" ? "pill-yt" : "pill-ig"}">${escapeHtml(a.platform.toUpperCase())}</span>
               <span class="pill">${escapeHtml(a.authMode)}</span>
               <span class="pill ${a.active ? "pill-ok" : "pill-warn"}">${a.active ? "Active" : "Paused"}</span>
+              ${a.hasToken ? `<span class="pill pill-ok">Encrypted</span>` : ""}
               ${expired ? `<span class="pill pill-err">Token Expired</span>` : ""}
             </div>
           </div>
@@ -289,22 +358,28 @@ function renderTargetPicker() {
     .join("");
 }
 
-function startEditPost(postId) {
+async function loadPostIntoCompose(postId, asDuplicate = false) {
   const post = state.posts.find((p) => p.id === postId);
   if (!post) return;
-  $("edit-post-id").value = post.id;
-  $("compose-heading").textContent = "Edit Scheduled Post";
+  $("edit-post-id").value = asDuplicate ? "" : post.id;
+  $("compose-heading").textContent = asDuplicate ? "Duplicate & Schedule Post" : "Edit Scheduled Post";
   $("compose-reset-btn").classList.remove("hidden");
-  $("save-schedule-btn").textContent = "Save Changes";
-  $("post-title").value = post.title;
+  $("save-schedule-btn").textContent = asDuplicate ? "Schedule Post" : "Save Changes";
+  $("post-title").value = asDuplicate ? `${post.title} (Copy)` : post.title;
   $("post-caption").value = post.caption;
   $("post-kind").value = post.contentKind;
   $("post-visibility").value = post.visibility;
   $("post-tags").value = (post.tags || []).join(", ");
   $("post-media-asset-id").value = post.mediaAssetId || "";
   $("post-media-url").value = post.mediaUrl || "";
-  $("post-scheduled-at").value = toLocalInputValue(post.scheduledAt);
+  $("post-scheduled-at").value = asDuplicate ? toLocalInputValue() : toLocalInputValue(post.scheduledAt);
   state.selectedAccountIds = new Set(post.targets.map((t) => t.accountId));
+  clearMediaPreview();
+  if (post.mediaAssetId) {
+    const media = await store.getMediaBlob(post.mediaAssetId);
+    if (media?.blob) showMediaPreview(media.blob, media.filename);
+  }
+  updateComposeCounters();
   renderTargetPicker();
   switchTab("compose");
 }
@@ -314,11 +389,13 @@ function resetComposeForm() {
   $("edit-post-id").value = "";
   $("post-media-asset-id").value = "";
   $("upload-status").textContent = "";
+  clearMediaPreview();
   $("compose-heading").textContent = "Schedule New Content";
   $("compose-reset-btn").classList.add("hidden");
   $("save-schedule-btn").textContent = "Schedule Post";
   $("post-scheduled-at").value = toLocalInputValue();
   state.selectedAccountIds.clear();
+  updateComposeCounters();
   renderTargetPicker();
 }
 
@@ -447,8 +524,8 @@ async function handleOAuthPayload(payload) {
   }
 }
 
-function downloadJsonFile(filename, obj) {
-  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+function downloadTextFile(filename, content, mime = "application/json") {
+  const blob = new Blob([content], { type: mime });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -468,6 +545,12 @@ function wireEvents() {
       state.postStatusFilter = chip.dataset.status;
       renderQueue();
     });
+  });
+
+  $("export-csv-btn").addEventListener("click", () => {
+    if (!state.posts.length) return showToast("No scheduled posts to export", true);
+    downloadTextFile("creator-studio-schedule.csv", postsToCsv(state.posts), "text/csv;charset=utf-8");
+    showToast("Schedule exported as CSV");
   });
 
   document.querySelectorAll("[data-acc-platform]").forEach((chip) => {
@@ -513,10 +596,66 @@ function wireEvents() {
     renderTargetPicker();
   });
 
+  $("post-title").addEventListener("input", updateComposeCounters);
+  $("post-caption").addEventListener("input", updateComposeCounters);
+  $("post-tags").addEventListener("input", updateComposeCounters);
+
+  $("template-select").addEventListener("change", (e) => {
+    $("delete-template-btn").classList.toggle("hidden", !e.target.value);
+  });
+
+  $("apply-template-btn").addEventListener("click", () => {
+    const id = $("template-select").value;
+    const tpl = state.templates.find((t) => t.id === id);
+    if (!tpl) return showToast("Pick a saved template first", true);
+    const curCap = $("post-caption").value.trim();
+    $("post-caption").value = curCap ? `${curCap}\n\n${tpl.caption}` : tpl.caption;
+    if (tpl.tags?.length) {
+      const existingTags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+      const merged = [...new Set([...existingTags, ...tpl.tags])];
+      $("post-tags").value = merged.join(", ");
+    }
+    updateComposeCounters();
+    showToast(`Applied "${tpl.name}"`);
+  });
+
+  $("save-template-btn").addEventListener("click", async () => {
+    const caption = $("post-caption").value;
+    const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!caption.trim() && !tags.length) {
+      return showToast("Write a caption or tags before saving a template", true);
+    }
+    const name = prompt("Template name (e.g. YouTube Tech Footer or Reels Tags):");
+    if (!name || !name.trim()) return;
+    await store.saveTemplate({ name: name.trim(), caption, tags });
+    await refreshAll();
+    showToast(`Saved template "${name.trim()}"`);
+  });
+
+  $("delete-template-btn").addEventListener("click", async () => {
+    const id = $("template-select").value;
+    if (!id) return;
+    await store.deleteTemplate(id);
+    await refreshAll();
+    showToast("Template deleted");
+  });
+
   document.querySelectorAll(".preset-time").forEach((btn) => {
     btn.addEventListener("click", () => {
       const hrs = Number(btn.dataset.hours || 1);
       $("post-scheduled-at").value = toLocalInputValue(new Date(Date.now() + hrs * 3600_000).toISOString());
+    });
+  });
+
+  document.querySelectorAll(".preset-clock").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const days = Number(btn.dataset.days || 0);
+      const hour = Number(btn.dataset.hour || 18);
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      d.setHours(hour, 0, 0, 0);
+      if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+      $("post-scheduled-at").value = toLocalInputValue(d.toISOString());
     });
   });
 
@@ -527,7 +666,8 @@ function wireEvents() {
     try {
       const saved = await store.saveMedia(file);
       $("post-media-asset-id").value = saved.id;
-      $("upload-status").textContent = `Saved locally: ${saved.filename}`;
+      $("upload-status").textContent = `Attached: ${saved.filename}`;
+      showMediaPreview(file, saved.filename);
       showToast("Media attached locally");
     } catch (err) {
       $("upload-status").textContent = "";
@@ -554,6 +694,7 @@ function wireEvents() {
 
   $("queue-list").addEventListener("click", async (e) => {
     const pubId = e.target.dataset.publishId;
+    const dupId = e.target.dataset.duplicateId;
     const editId = e.target.dataset.editId;
     const delId = e.target.dataset.deletePostId;
     try {
@@ -564,8 +705,10 @@ function wireEvents() {
           await refreshAll();
           showToast("Publish completed");
         }
+      } else if (dupId) {
+        await loadPostIntoCompose(dupId, true);
       } else if (editId) {
-        startEditPost(editId);
+        await loadPostIntoCompose(editId, false);
       } else if (delId) {
         await store.deletePost(delId);
         showToast("Deleted scheduled post");
@@ -634,6 +777,9 @@ function wireEvents() {
         cloudinaryUploadPreset: $("set-cld-preset").value.trim(),
         twaPackageName: $("set-twa-pkg").value.trim() || "app.creatorstudio.twa",
         twaSha256Fingerprints: fps,
+        adsenseClientId: $("set-ad-client").value.trim(),
+        adsenseSlotId: $("set-ad-slot").value.trim(),
+        adsEnabled: $("set-ads-enabled").checked,
       });
       showToast("Configuration saved on-device");
       await loadSettingsAndReadiness();
@@ -647,32 +793,77 @@ function wireEvents() {
     const fps = s.twaSha256Fingerprints?.length
       ? s.twaSha256Fingerprints
       : ["REPLACE_WITH_PLAY_APP_SIGNING_SHA256_FINGERPRINT"];
-    downloadJsonFile("assetlinks.json", [
-      {
-        relation: ["delegate_permission/common.handle_all_urls"],
-        target: {
-          namespace: "android_app",
-          package_name: s.twaPackageName || "app.creatorstudio.twa",
-          sha256_cert_fingerprints: fps,
-        },
-      },
-    ]);
-    showToast("Downloaded assetlinks.json — place in public/.well-known/");
+    downloadTextFile(
+      "assetlinks.json",
+      JSON.stringify(
+        [
+          {
+            relation: ["delegate_permission/common.handle_all_urls"],
+            target: {
+              namespace: "android_app",
+              package_name: s.twaPackageName || "app.creatorstudio.twa",
+              sha256_cert_fingerprints: fps,
+            },
+          },
+        ],
+        null,
+        2
+      )
+    );
+    showToast("Downloaded assetlinks.json — place at domain root /.well-known/");
   });
 
   $("export-backup-btn").addEventListener("click", async () => {
-    const [accounts, posts, settings] = await Promise.all([
+    const [accounts, posts, templates, settings] = await Promise.all([
       store.listAccounts(),
       store.listPosts(),
+      store.listTemplates(),
       store.getSettings(),
     ]);
-    downloadJsonFile("creator-studio-backup.json", {
-      exportedAt: new Date().toISOString(),
-      accounts,
-      posts,
-      settings,
-    });
-    showToast("Backup exported");
+    downloadTextFile(
+      "creator-studio-backup.json",
+      JSON.stringify(
+        {
+          exportedAt: new Date().toISOString(),
+          accounts: sanitizeAccountsForExport(accounts),
+          posts,
+          templates,
+          settings,
+        },
+        null,
+        2
+      )
+    );
+    showToast("Safe backup exported (tokens excluded)");
+  });
+
+  $("import-backup-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      for (const acc of data.accounts || []) {
+        await store.upsertAccount({ ...acc, accessToken: "" });
+      }
+      for (const tpl of data.templates || []) {
+        await store.saveTemplate(tpl);
+      }
+      if (data.settings) await store.saveSettings(data.settings);
+      for (const p of data.posts || []) {
+        try {
+          await store.createPost({
+            ...p,
+            accountIds: (p.targets || []).map((t) => t.accountId),
+          });
+        } catch {}
+      }
+      await Promise.all([refreshAll(), loadSettingsAndReadiness()]);
+      showToast("Backup imported (reconnect OAuth accounts if needed)");
+    } catch (err) {
+      showToast(`Invalid backup file: ${err.message}`, true);
+    } finally {
+      e.target.value = "";
+    }
   });
 
   window.addEventListener("message", (ev) => {
@@ -779,6 +970,7 @@ async function init() {
 
   $("post-scheduled-at").value = toLocalInputValue();
   wireEvents();
+  updateComposeCounters();
 
   const pendingOAuth = localStorage.getItem("cs_oauth_pending") || sessionStorage.getItem("cs_oauth_pending");
   if (pendingOAuth) {

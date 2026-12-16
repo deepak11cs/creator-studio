@@ -1,5 +1,6 @@
 const DB_NAME = "creator_studio_v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
+const KEYSTORE_DB = "creator_studio_keystore";
 
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -20,6 +21,23 @@ function openDb() {
       if (!db.objectStoreNames.contains("settings")) {
         db.createObjectStore("settings", { keyPath: "key" });
       }
+      if (!db.objectStoreNames.contains("templates")) {
+        db.createObjectStore("templates", { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function openKeystoreDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(KEYSTORE_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("keys")) {
+        db.createObjectStore("keys", { keyPath: "id" });
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -39,6 +57,62 @@ function reqPromise(req) {
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
+}
+
+async function getOrCreateDeviceKey() {
+  if (!globalThis.crypto?.subtle || !globalThis.indexedDB) return null;
+  const ks = await openKeystoreDb();
+  const tx = ks.transaction("keys", "readonly");
+  const existing = await reqPromise(tx.objectStore("keys").get("device_aes_key"));
+  if (existing?.key) return existing.key;
+
+  const key = await crypto.subtle.generateKey(
+    { name: "AES-GCM", length: 256 },
+    false, // non-extractable key!
+    ["encrypt", "decrypt"]
+  );
+  const wtx = ks.transaction("keys", "readwrite");
+  wtx.objectStore("keys").put({ id: "device_aes_key", key });
+  await txPromise(wtx);
+  return key;
+}
+
+function toBase64(bytes) {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function fromBase64(b64) {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function encryptToken(plaintext) {
+  if (!plaintext) return null;
+  const key = await getOrCreateDeviceKey();
+  if (!key) return null;
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new TextEncoder().encode(plaintext);
+  const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, data);
+  return {
+    iv: toBase64(iv),
+    ct: toBase64(new Uint8Array(cipher)),
+  };
+}
+
+async function decryptToken(encObj) {
+  if (!encObj?.iv || !encObj?.ct) return "";
+  const key = await getOrCreateDeviceKey();
+  if (!key) return "";
+  const plainBuf = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromBase64(encObj.iv) },
+    key,
+    fromBase64(encObj.ct)
+  );
+  return new TextDecoder().decode(plainBuf);
 }
 
 export function uid() {
@@ -69,6 +143,18 @@ export function normalizeAccountInput(input) {
     createdAt: input.createdAt || now,
     updatedAt: now,
   };
+}
+
+export function sanitizeAccountView(record) {
+  const { accessToken, accessTokenEnc, ...safe } = record;
+  return {
+    ...safe,
+    hasToken: Boolean(accessToken || accessTokenEnc),
+  };
+}
+
+export function sanitizeAccountsForExport(accounts) {
+  return (accounts || []).map((a) => sanitizeAccountView(a));
 }
 
 export function buildScheduledPostRecord(input, accounts) {
@@ -117,41 +203,92 @@ export function buildScheduledPostRecord(input, accounts) {
   };
 }
 
+export function postsToCsv(posts) {
+  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const rows = [
+    ["Post ID", "Title", "Format", "Visibility", "Scheduled At", "Platform", "Account", "Status", "Published At", "Remote URL"].map(esc).join(","),
+  ];
+  for (const p of posts || []) {
+    for (const t of p.targets || []) {
+      rows.push(
+        [
+          p.id,
+          p.title,
+          p.contentKind,
+          p.visibility,
+          p.scheduledAt,
+          t.platform,
+          t.accountHandle,
+          t.status,
+          t.publishedAt || "",
+          t.remoteUrl || "",
+        ]
+          .map(esc)
+          .join(",")
+      );
+    }
+  }
+  return rows.join("\n");
+}
+
 export const store = {
   async listAccounts(platformFilter = "") {
     const db = await openDb();
     const tx = db.transaction("accounts", "readonly");
     const all = await reqPromise(tx.objectStore("accounts").getAll());
     all.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return platformFilter ? all.filter((a) => a.platform === platformFilter) : all;
+    const filtered = platformFilter ? all.filter((a) => a.platform === platformFilter) : all;
+    return filtered.map(sanitizeAccountView);
   },
 
   async upsertAccount(input) {
+    const candidate = normalizeAccountInput(input);
+    const enc = await encryptToken(candidate.accessToken);
     const db = await openDb();
     const tx = db.transaction("accounts", "readwrite");
     const os = tx.objectStore("accounts");
     const idx = os.index("platform_external");
-    const candidate = normalizeAccountInput(input);
     const existing = await reqPromise(idx.get([candidate.platform, candidate.externalId]));
-    const record = existing
-      ? {
-          ...existing,
-          ...candidate,
-          id: existing.id,
-          createdAt: existing.createdAt,
-          accessToken: candidate.accessToken || existing.accessToken,
-          tokenExpiresAt: candidate.tokenExpiresAt || existing.tokenExpiresAt,
-        }
-      : candidate;
+
+    const record = {
+      ...(existing || {}),
+      ...candidate,
+      id: existing ? existing.id : candidate.id,
+      createdAt: existing ? existing.createdAt : candidate.createdAt,
+      accessToken: "", // never store plaintext token when WebCrypto succeeds
+      accessTokenEnc: enc || existing?.accessTokenEnc || null,
+      tokenExpiresAt: candidate.tokenExpiresAt || existing?.tokenExpiresAt || null,
+    };
+    if (!enc && candidate.accessToken) {
+      record.accessToken = candidate.accessToken;
+    }
+
     os.put(record);
     await txPromise(tx);
-    return record;
+    return sanitizeAccountView(record);
+  },
+
+  async getAccountWithSecret(id) {
+    const db = await openDb();
+    const tx = db.transaction("accounts", "readonly");
+    const record = await reqPromise(tx.objectStore("accounts").get(id));
+    if (!record) return null;
+    let token = record.accessToken || "";
+    if (!token && record.accessTokenEnc) {
+      try {
+        token = await decryptToken(record.accessTokenEnc);
+      } catch {
+        token = "";
+      }
+    }
+    return { ...record, accessToken: token };
   },
 
   async getAccount(id) {
     const db = await openDb();
     const tx = db.transaction("accounts", "readonly");
-    return reqPromise(tx.objectStore("accounts").get(id));
+    const rec = await reqPromise(tx.objectStore("accounts").get(id));
+    return rec ? sanitizeAccountView(rec) : null;
   },
 
   async setAccountActive(id, active) {
@@ -164,7 +301,7 @@ export const store = {
     acc.updatedAt = new Date().toISOString();
     os.put(acc);
     await txPromise(tx);
-    return acc;
+    return sanitizeAccountView(acc);
   },
 
   async deleteAccount(id) {
@@ -290,6 +427,38 @@ export const store = {
     await txPromise(tx);
   },
 
+  async listTemplates() {
+    const db = await openDb();
+    const tx = db.transaction("templates", "readonly");
+    const all = await reqPromise(tx.objectStore("templates").getAll());
+    all.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    return all;
+  },
+
+  async saveTemplate(input) {
+    const name = String(input.name || "").trim();
+    if (!name) throw new Error("Template name is required");
+    const record = {
+      id: input.id || uid(),
+      name,
+      caption: String(input.caption || ""),
+      tags: Array.isArray(input.tags) ? input.tags.filter(Boolean) : [],
+      createdAt: new Date().toISOString(),
+    };
+    const db = await openDb();
+    const tx = db.transaction("templates", "readwrite");
+    tx.objectStore("templates").put(record);
+    await txPromise(tx);
+    return record;
+  },
+
+  async deleteTemplate(id) {
+    const db = await openDb();
+    const tx = db.transaction("templates", "readwrite");
+    tx.objectStore("templates").delete(id);
+    await txPromise(tx);
+  },
+
   async getSettings() {
     const db = await openDb();
     const tx = db.transaction("settings", "readonly");
@@ -301,6 +470,9 @@ export const store = {
       cloudinaryUploadPreset: "",
       twaPackageName: "app.creatorstudio.twa",
       twaSha256Fingerprints: [],
+      adsenseClientId: "",
+      adsenseSlotId: "",
+      adsEnabled: true,
     };
     for (const r of rows) out[r.key] = r.value;
     return out;
