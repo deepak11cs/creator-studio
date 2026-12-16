@@ -2,7 +2,7 @@
   "id": "./?source=pwa",
   "name": "Creator Studio — YouTube & Instagram Scheduler",
   "short_name": "Creator Studio",
-  "description": "Zero-backend installable web app to schedule YouTube and Instagram content across unlimited connected accounts.",
+  "description": "Installable web app to schedule YouTube and Instagram content across unlimited connected accounts.",
   "start_url": "./?source=pwa",
   "scope": "./",
   "display": "standalone",

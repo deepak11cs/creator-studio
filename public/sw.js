@@ -1,4 +1,4 @@
-const CACHE_NAME = "creator-studio-static-v2";
+const CACHE_NAME = "creator-studio-static-v3";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -16,7 +16,7 @@ const SHELL_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   );
 });
 
@@ -28,24 +28,45 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
+  // Cache-first for static PNG icons
+  if (url.pathname.includes("/icons/")) {
+    event.respondWith(
+      caches.match(req).then((cached) =>
+        cached ||
+        fetch(req).then((res) => {
           if (res && res.status === 200) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put(req, clone));
           }
           return res;
         })
-        .catch(() => cached);
-      return cached || network;
-    })
+      )
+    );
+    return;
+  }
+
+  // Network-first for HTML/JS/CSS/manifest so updates arrive cleanly while preserving offline fallback
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res && res.status === 200) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+        }
+        return res;
+      })
+      .catch(() => caches.match(req))
   );
 });

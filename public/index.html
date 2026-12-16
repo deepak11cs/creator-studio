@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b0e14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Zero-backend installable web app to schedule YouTube and Instagram content across unlimited accounts." />
+  <meta name="description" content="Installable web app to schedule YouTube and Instagram content across unlimited accounts." />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -20,11 +20,12 @@
         <img src="./icons/icon-192.png" alt="Creator Studio" class="brand-icon" />
         <div>
           <h1>Creator Studio</h1>
-          <span class="subtitle">Zero-Backend · Unlimited YT &amp; IG</span>
+          <span class="subtitle">Unlimited YouTube &amp; Instagram</span>
         </div>
       </div>
       <div class="topbar-actions">
         <span id="offline-pill" class="pill pill-warn hidden">Offline Ready</span>
+        <button id="update-btn" class="btn btn-primary btn-sm hidden" type="button">Update App</button>
         <button id="install-btn" class="btn btn-primary btn-sm hidden" type="button">Install App</button>
       </div>
     </header>
@@ -187,7 +188,7 @@
 
         <div class="panel-card">
           <h3>Quick Connect (Sandbox or Access Token)</h3>
-          <p class="muted">All accounts stay privately on your device in IndexedDB with zero limits. Add Sandbox accounts for testing or paste an API token.</p>
+          <p class="muted">All connected accounts stay securely on your device with no limits. Add Sandbox accounts for testing or paste an API token.</p>
           <form id="manual-account-form" class="form-grid compact">
             <div class="field">
               <label for="acc-platform">Platform</label>
@@ -234,7 +235,7 @@
         <div id="pwa-readiness-card" class="panel-card"></div>
 
         <form id="settings-form" class="panel-card form-grid">
-          <h3 class="full">Client-Side OAuth &amp; Media Host Configuration</h3>
+          <h3 class="full">OAuth, Media Host &amp; Play Store Configuration</h3>
 
           <div class="field">
             <label for="set-yt-id">Google / YouTube OAuth Client ID</label>
@@ -267,6 +268,7 @@
 
           <div class="field full form-actions">
             <button class="btn btn-primary" type="submit">Save Configuration</button>
+            <button id="check-update-btn" class="btn btn-secondary" type="button">Check for Updates</button>
             <button id="download-assetlinks-btn" class="btn btn-secondary" type="button">Download assetlinks.json</button>
             <button id="export-backup-btn" class="btn btn-ghost" type="button">Export JSON Backup</button>
           </div>
@@ -275,11 +277,26 @@
     </main>
 
     <nav class="mobile-nav" aria-label="Mobile Navigation">
-      <button class="nav-btn active" data-tab="queue" type="button">Queue</button>
-      <button class="nav-btn" data-tab="compose" type="button">Compose</button>
-      <button class="nav-btn" data-tab="calendar" type="button">Calendar</button>
-      <button class="nav-btn" data-tab="accounts" type="button">Accounts</button>
-      <button class="nav-btn" data-tab="settings" type="button">Play Store</button>
+      <button class="nav-btn active" data-tab="queue" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        <span>Queue</span>
+      </button>
+      <button class="nav-btn" data-tab="compose" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        <span>Create</span>
+      </button>
+      <button class="nav-btn" data-tab="calendar" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+        <span>Calendar</span>
+      </button>
+      <button class="nav-btn" data-tab="accounts" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Accounts</span>
+      </button>
+      <button class="nav-btn" data-tab="settings" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Settings</span>
+      </button>
     </nav>
   </div>
 

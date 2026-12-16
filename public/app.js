@@ -12,6 +12,8 @@ const state = {
   targetSearch: "",
   selectedAccountIds: new Set(),
   deferredInstallPrompt: null,
+  swRegistration: null,
+  waitingWorker: null,
   schedulerBusy: false,
 };
 
@@ -112,14 +114,14 @@ async function loadSettingsAndReadiness() {
   }
 
   $("pwa-readiness-card").innerHTML = `
-    <h3>Play Store &amp; Zero-Backend Readiness</h3>
+    <h3>Play Store &amp; App Readiness</h3>
     <ul class="checklist">
       <li>${isHttps ? "✅" : "⚠️"} HTTPS Origin (required for Play Store TWA &amp; OAuth): <code>${escapeHtml(appBase)}</code></li>
       <li>✅ Web App Manifest: <a href="./manifest.webmanifest" target="_blank">manifest.webmanifest</a></li>
       <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
       <li>${assetlinksLive && hasFps ? "✅" : "⚠️"} Asset Links: <a href="./.well-known/assetlinks.json" target="_blank">.well-known/assetlinks.json</a> ${hasFps ? "" : "(for Play Store fullscreen, also host at domain root /.well-known/assetlinks.json)"}</li>
-      <li>${settings.youtubeClientId ? "✅" : "ℹ️"} YouTube Browser OAuth: ${settings.youtubeClientId ? "Configured" : "Add Client ID below or use Sandbox"}</li>
-      <li>${settings.instagramAppId ? "✅" : "ℹ️"} Instagram Browser OAuth: ${settings.instagramAppId ? "Configured" : "Add Meta App ID below or use Sandbox/Token"}</li>
+      <li>${settings.youtubeClientId ? "✅" : "ℹ️"} YouTube OAuth: ${settings.youtubeClientId ? "Configured" : "Add Client ID below or use Sandbox"}</li>
+      <li>${settings.instagramAppId ? "✅" : "ℹ️"} Instagram OAuth: ${settings.instagramAppId ? "Configured" : "Add Meta App ID below or use Sandbox/Token"}</li>
     </ul>
   `;
 }
@@ -687,14 +689,74 @@ function wireEvents() {
     $("install-btn").classList.add("hidden");
   });
 
+  $("update-btn").addEventListener("click", () => {
+    if (state.waitingWorker) {
+      state.waitingWorker.postMessage({ type: "SKIP_WAITING" });
+    }
+  });
+
+  $("check-update-btn").addEventListener("click", async () => {
+    if (!state.swRegistration) {
+      showToast("App updates require HTTPS or localhost");
+      return;
+    }
+    try {
+      await state.swRegistration.update();
+      if (state.swRegistration.waiting) {
+        promptAppUpdate(state.swRegistration.waiting);
+      } else if (!state.swRegistration.installing) {
+        showToast("You are on the latest version");
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
   window.addEventListener("online", () => $("offline-pill").classList.add("hidden"));
   window.addEventListener("offline", () => $("offline-pill").classList.remove("hidden"));
 }
 
+function promptAppUpdate(worker) {
+  state.waitingWorker = worker;
+  $("update-btn").classList.remove("hidden");
+  showToast("New app update ready — tap Update App");
+}
+
+function registerUpdatableServiceWorker() {
+  if (!("serviceWorker" in navigator)) return;
+
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker
+    .register("./sw.js")
+    .then((reg) => {
+      state.swRegistration = reg;
+      if (reg.waiting) promptAppUpdate(reg.waiting);
+
+      reg.addEventListener("updatefound", () => {
+        const nextWorker = reg.installing;
+        if (!nextWorker) return;
+        nextWorker.addEventListener("statechange", () => {
+          if (nextWorker.state === "installed" && navigator.serviceWorker.controller) {
+            promptAppUpdate(nextWorker);
+          }
+        });
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") reg.update().catch(() => {});
+      });
+    })
+    .catch(() => {});
+}
+
 async function init() {
-  if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  }
+  registerUpdatableServiceWorker();
   if (!navigator.onLine) $("offline-pill").classList.remove("hidden");
 
   $("post-scheduled-at").value = toLocalInputValue();
