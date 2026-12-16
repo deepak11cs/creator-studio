@@ -183,13 +183,13 @@ export function buildTopContentSeries(accounts = [], posts = [], accountId = "al
   return items.slice(0, 6);
 }
 
-async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId) {
-  if (!uploadsPlaylistId) return [];
+async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId, fallbackItems = []) {
+  if (!uploadsPlaylistId) return fallbackItems;
   const plRes = await fetch(
     `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=8&playlistId=${encodeURIComponent(uploadsPlaylistId)}`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
-  if (!plRes.ok) return [];
+  if (!plRes.ok) return fallbackItems;
   const plData = await plRes.json();
   const videoIds = (plData.items || [])
     .map((i) => i.snippet?.resourceId?.videoId)
@@ -200,7 +200,7 @@ async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId) {
     `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(videoIds.join(","))}`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
-  if (!vidRes.ok) return [];
+  if (!vidRes.ok) return fallbackItems;
   const vidData = await vidRes.json();
   return (vidData.items || []).map((v) => ({
     id: v.id,
@@ -213,10 +213,24 @@ async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId) {
   }));
 }
 
-export async function refreshAllAccountMetrics() {
-  const accounts = await store.listAccounts("youtube");
+async function markAccountTokenExpired(acc) {
+  try {
+    await store.upsertAccount({
+      ...acc,
+      tokenExpiresAt: new Date(0).toISOString(),
+    });
+  } catch {}
+}
+
+export async function refreshAllAccountMetrics(accountId = "all") {
+  const allAccounts = await store.listAccounts("youtube");
+  const accounts =
+    accountId && accountId !== "all"
+      ? allAccounts.filter((a) => a.id === accountId)
+      : allAccounts;
   const updated = [];
   const errors = [];
+  const expiredAccounts = [];
 
   for (const view of accounts) {
     if (!view.active) continue;
@@ -224,6 +238,7 @@ export async function refreshAllAccountMetrics() {
     if (!acc) continue;
 
     if (isTokenExpired(acc) || !acc.accessToken) {
+      expiredAccounts.push({ id: acc.id, handle: acc.handle });
       errors.push(`${acc.handle}: token expired`);
       continue;
     }
@@ -233,37 +248,56 @@ export async function refreshAllAccountMetrics() {
         `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=${encodeURIComponent(acc.externalId)}`,
         { headers: { Authorization: `Bearer ${acc.accessToken}` } }
       );
-      const data = await res.json();
-      const item = data.items?.[0];
-      if (res.ok && item) {
-        const uploadsId = item.contentDetails?.relatedPlaylists?.uploads;
-        const recentItems = await fetchYouTubeRecentItems(acc.accessToken, uploadsId);
-        const saved = await store.upsertAccount({
-          ...acc,
-          displayName: item.snippet?.title || acc.displayName,
-          followerCount: Number(item.statistics?.subscriberCount || 0),
-          totalViews: Number(item.statistics?.viewCount || 0),
-          mediaCount: Number(item.statistics?.videoCount || 0),
-          recentItems,
-          lastSyncedAt: new Date().toISOString(),
-        });
-        updated.push(saved);
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        await markAccountTokenExpired(acc);
+        expiredAccounts.push({ id: acc.id, handle: acc.handle });
+        errors.push(`${acc.handle}: token expired`);
+        continue;
       }
+      if (!res.ok) {
+        errors.push(`${acc.handle}: ${data?.error?.message || `HTTP ${res.status}`}`);
+        continue;
+      }
+      const item = data.items?.[0];
+      if (!item) {
+        errors.push(`${acc.handle}: channel not found`);
+        continue;
+      }
+      const uploadsId = item.contentDetails?.relatedPlaylists?.uploads;
+      const recentItems = await fetchYouTubeRecentItems(
+        acc.accessToken,
+        uploadsId,
+        acc.recentItems || []
+      );
+      const saved = await store.upsertAccount({
+        ...acc,
+        displayName: item.snippet?.title || acc.displayName,
+        followerCount: Number(item.statistics?.subscriberCount || 0),
+        totalViews: Number(item.statistics?.viewCount || 0),
+        mediaCount: Number(item.statistics?.videoCount || 0),
+        recentItems,
+        lastSyncedAt: new Date().toISOString(),
+      });
+      updated.push(saved);
     } catch (err) {
       errors.push(`${acc.handle}: ${err.message}`);
     }
   }
 
-  return { updated, errors };
+  return { updated, errors, expiredAccounts };
 }
 
-export async function refreshPublishedPostMetrics() {
+export async function refreshPublishedPostMetrics(accountId = "all") {
   const posts = await store.listPosts();
   let refreshedTargets = 0;
 
   for (const post of posts) {
     for (const target of post.targets || []) {
       if (target.status !== "published" || !target.remotePostId || target.platform !== "youtube") {
+        continue;
+      }
+      if (accountId && accountId !== "all" && target.accountId !== accountId) {
         continue;
       }
       const acc = await store.getAccountWithSecret(target.accountId);
@@ -276,6 +310,10 @@ export async function refreshPublishedPostMetrics() {
           `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(target.remotePostId)}`,
           { headers: { Authorization: `Bearer ${acc.accessToken}` } }
         );
+        if (res.status === 401) {
+          await markAccountTokenExpired(acc);
+          continue;
+        }
         const data = await res.json();
         const st = data.items?.[0]?.statistics;
         if (res.ok && st) {

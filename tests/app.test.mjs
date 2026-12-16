@@ -113,11 +113,23 @@ test("builds Google OAuth URL for YouTube without client_secret", () => {
     /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/
   );
 
+  const reconnectUrl = buildOAuthPopupUrl(
+    "youtube",
+    {},
+    "https://deepak11cs.github.io/creator-studio",
+    { reconnect: true }
+  );
+  assert.match(reconnectUrl, /prompt=select_account(&|$)/);
+
   assert.throws(() => buildOAuthPopupUrl("instagram", {}, "https://studio.example.com"));
 
   assert.equal(
     isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() - 1000).toISOString() }),
     true
+  );
+  assert.equal(
+    isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() + 300_000).toISOString() }),
+    false
   );
 });
 
@@ -278,7 +290,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.15.2");
+  assert.equal(ver.version, "0.15.3");
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);

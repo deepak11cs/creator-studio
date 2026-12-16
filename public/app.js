@@ -24,7 +24,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.15.2";
+const APP_VERSION = "0.15.3";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -32,6 +32,7 @@ const state = {
   posts: [],
   templates: [],
   settings: null,
+  currentTab: "queue",
   activeAccountId: "all",
   postStatusFilter: "",
   queuePage: 1,
@@ -72,6 +73,7 @@ function toLocalInputValue(iso) {
 }
 
 function switchTab(tab) {
+  state.currentTab = tab;
   document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   const panel = $(`tab-${tab}`);
@@ -190,23 +192,45 @@ function renderOverviewStats() {
 function renderGlobalPermissionAlert() {
   const banner = $("permission-alert");
   const partialAccounts = state.accounts.filter((a) => (a.missingPermissions || []).length > 0);
-  if (!partialAccounts.length) {
+  const expiredAccounts = state.accounts.filter((a) => a.active && isTokenExpired(a));
+
+  if (!partialAccounts.length && !expiredAccounts.length) {
     banner.innerHTML = "";
     banner.classList.add("hidden");
     return;
   }
-  const summary = partialAccounts
-    .map((a) => `${a.handle}: ${a.missingPermissions.map((m) => m.label).join(", ")}`)
-    .join(" · ");
+
   banner.classList.remove("hidden");
+  if (partialAccounts.length) {
+    const summary = partialAccounts
+      .map((a) => `${a.handle}: ${a.missingPermissions.map((m) => m.label).join(", ")}`)
+      .join(" · ");
+    banner.innerHTML = `
+      <div>
+        <strong>⚠️ Missing permissions on ${partialAccounts.length} channel(s):</strong>
+        <span>${escapeHtml(summary)}</span>
+      </div>
+      <button class="btn btn-secondary btn-xs" id="goto-fix-perms-btn" type="button">Review in Accounts</button>
+    `;
+    $("goto-fix-perms-btn")?.addEventListener("click", () => switchTab("accounts"));
+    return;
+  }
+
+  const handles = expiredAccounts.map((a) => a.handle).join(", ");
   banner.innerHTML = `
     <div>
-      <strong>⚠️ Missing permissions on ${partialAccounts.length} channel(s):</strong>
-      <span>${escapeHtml(summary)}</span>
+      <strong>Session expired on ${expiredAccounts.length} channel(s):</strong>
+      <span>${escapeHtml(handles)} (Google tokens refresh every hour)</span>
     </div>
-    <button class="btn btn-secondary btn-xs" id="goto-fix-perms-btn" type="button">Review in Accounts</button>
+    <button class="btn btn-primary btn-xs" id="banner-reconnect-btn" type="button">Reconnect Now</button>
   `;
-  $("goto-fix-perms-btn")?.addEventListener("click", () => switchTab("accounts"));
+  $("banner-reconnect-btn")?.addEventListener("click", () =>
+    startYouTubeOAuth({
+      reconnect: true,
+      returnTab: state.currentTab || "metrics",
+      autoSync: state.currentTab === "metrics",
+    })
+  );
 }
 
 function renderTemplatesSelect() {
@@ -450,12 +474,20 @@ function renderMetrics() {
     emptyText: "Sync Live Metrics or publish videos to rank content.",
   });
 
+  const refreshBtn = $("refresh-metrics-btn");
+  const activeScoped = scopedAccounts.filter((a) => a.active);
+  if (refreshBtn && !refreshBtn.disabled) {
+    const allExpired = activeScoped.length > 0 && activeScoped.every((a) => isTokenExpired(a));
+    refreshBtn.textContent = allExpired ? "Reconnect & Sync Metrics" : "Sync Live Metrics";
+  }
+
   const accRoot = $("metrics-accounts-list");
   if (!scopedAccounts.length) {
     accRoot.innerHTML = `<div class="panel-card muted">Connect YouTube channels to view free channel &amp; video metrics.</div>`;
   } else {
     accRoot.innerHTML = scopedAccounts
       .map((a) => {
+        const expired = isTokenExpired(a);
         const synced = a.lastSyncedAt
           ? `Synced ${new Date(a.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
           : "Not synced yet";
@@ -472,7 +504,9 @@ function renderMetrics() {
               </div>
               <div class="badges">
                 <span class="pill pill-yt">YOUTUBE</span>
+                ${expired ? `<span class="pill pill-err">Token Expired</span>` : ""}
                 <span class="muted" style="font-size:0.76rem">${escapeHtml(synced)}</span>
+                ${expired ? `<button class="btn btn-primary btn-xs" data-metrics-reconnect="youtube" type="button">Reconnect</button>` : ""}
               </div>
             </div>
           </div>
@@ -803,10 +837,15 @@ function closeOAuthSetupModal() {
   else dlg.removeAttribute("open");
 }
 
-function startYouTubeOAuth() {
+function startYouTubeOAuth({ reconnect = false, returnTab = null, autoSync = false } = {}) {
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
-    const url = buildOAuthPopupUrl("youtube", state.settings || {}, appBase);
+    try {
+      localStorage.setItem("cs_oauth_return_tab", returnTab || state.currentTab || "accounts");
+      if (autoSync) localStorage.setItem("cs_oauth_auto_sync", "1");
+      else localStorage.removeItem("cs_oauth_auto_sync");
+    } catch {}
+    const url = buildOAuthPopupUrl("youtube", state.settings || {}, appBase, { reconnect });
     window.location.assign(url);
   } catch (err) {
     if (err instanceof MissingClientIdError) {
@@ -814,6 +853,31 @@ function startYouTubeOAuth() {
       return;
     }
     showToast(err.message, true);
+  }
+}
+
+async function syncMetricsNow() {
+  const btn = $("refresh-metrics-btn");
+  btn.disabled = true;
+  btn.textContent = "Syncing...";
+  try {
+    const [accRes, postCount] = await Promise.all([
+      refreshAllAccountMetrics(state.activeAccountId),
+      refreshPublishedPostMetrics(state.activeAccountId),
+    ]);
+    await refreshAll();
+    if (accRes.expiredAccounts?.length && !accRes.updated.length) {
+      showToast("Google session expired (1h limit) — tap Reconnect to refresh metrics", true);
+    } else if (accRes.errors.length) {
+      showToast(`Synced ${accRes.updated.length} channel(s); ${accRes.errors[0]}`, true);
+    } else {
+      showToast(`Synced ${accRes.updated.length} channel(s) & ${postCount} published video(s)`);
+    }
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    btn.disabled = false;
+    renderMetrics();
   }
 }
 
@@ -901,25 +965,21 @@ function wireEvents() {
   });
 
   $("refresh-metrics-btn").addEventListener("click", async () => {
-    const btn = $("refresh-metrics-btn");
-    btn.disabled = true;
-    btn.textContent = "Syncing...";
-    try {
-      const [accRes, postCount] = await Promise.all([
-        refreshAllAccountMetrics(),
-        refreshPublishedPostMetrics(),
-      ]);
-      await refreshAll();
-      if (accRes.errors.length) {
-        showToast(`Synced ${accRes.updated.length} channel(s); ${accRes.errors[0]}`, true);
-      } else {
-        showToast(`Synced ${accRes.updated.length} channel(s) & ${postCount} published video(s)`);
-      }
-    } catch (err) {
-      showToast(err.message, true);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = "Sync Live Metrics";
+    const scoped =
+      state.activeAccountId === "all"
+        ? state.accounts.filter((a) => a.active)
+        : state.accounts.filter((a) => a.active && a.id === state.activeAccountId);
+    if (scoped.length > 0 && scoped.every((a) => isTokenExpired(a))) {
+      showToast("Refreshing expired Google session...");
+      startYouTubeOAuth({ reconnect: true, returnTab: "metrics", autoSync: true });
+      return;
+    }
+    await syncMetricsNow();
+  });
+
+  $("metrics-accounts-list").addEventListener("click", (e) => {
+    if (e.target.dataset?.metricsReconnect) {
+      startYouTubeOAuth({ reconnect: true, returnTab: "metrics", autoSync: true });
     }
   });
 
@@ -1078,8 +1138,10 @@ function wireEvents() {
     const reconnect = e.target.dataset.reconnect;
     const fixPerm = e.target.dataset.fixPerm;
     try {
-      if (fixPerm || reconnect) {
-        startYouTubeOAuth();
+      if (fixPerm) {
+        startYouTubeOAuth({ reconnect: false, returnTab: "accounts" });
+      } else if (reconnect) {
+        startYouTubeOAuth({ reconnect: true, returnTab: "accounts" });
       } else if (toggleId) {
         const active = e.target.dataset.nextActive === "true";
         await store.setAccountActive(toggleId, active);
@@ -1095,7 +1157,7 @@ function wireEvents() {
     }
   });
 
-  $("oauth-yt-btn").addEventListener("click", startYouTubeOAuth);
+  $("oauth-yt-btn").addEventListener("click", () => startYouTubeOAuth({ reconnect: false, returnTab: "accounts" }));
 
   $("oauth-modal-close").addEventListener("click", closeOAuthSetupModal);
   $("oauth-copy-redirect").addEventListener("click", async () => {
@@ -1380,20 +1442,35 @@ async function init() {
   updateComposeCounters();
 
   const pendingOAuth = localStorage.getItem("cs_oauth_pending") || sessionStorage.getItem("cs_oauth_pending");
+  let oauthSucceeded = false;
+  let shouldAutoSync = false;
+  let savedReturnTab = "";
+  try {
+    shouldAutoSync = localStorage.getItem("cs_oauth_auto_sync") === "1";
+    savedReturnTab = localStorage.getItem("cs_oauth_return_tab") || "";
+    localStorage.removeItem("cs_oauth_auto_sync");
+    localStorage.removeItem("cs_oauth_return_tab");
+  } catch {}
+
   if (pendingOAuth) {
     localStorage.removeItem("cs_oauth_pending");
     sessionStorage.removeItem("cs_oauth_pending");
     try {
-      await handleOAuthPayload(JSON.parse(pendingOAuth));
+      const parsed = JSON.parse(pendingOAuth);
+      await handleOAuthPayload(parsed);
+      oauthSucceeded = !parsed?.error;
     } catch {}
   }
 
-  const hashTab = location.hash.replace("#", "");
+  const hashTab = location.hash.replace("#", "") || savedReturnTab;
   if (["queue", "compose", "calendar", "metrics", "accounts", "settings"].includes(hashTab)) {
     switchTab(hashTab);
   }
 
   await Promise.all([refreshAll(), loadSettingsAndReadiness()]);
+  if (oauthSucceeded && shouldAutoSync) {
+    await syncMetricsNow();
+  }
   setInterval(runForegroundScheduler, 10_000);
 }
 

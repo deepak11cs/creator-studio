@@ -36,10 +36,12 @@
       window.opener.postMessage(payload, location.origin);
       window.close();
     } else {
+      let returnTab = "accounts";
       try {
         localStorage.setItem("cs_oauth_pending", JSON.stringify(payload));
+        returnTab = localStorage.getItem("cs_oauth_return_tab") || "accounts";
       } catch {}
-      location.replace("./#accounts");
+      location.replace(`./#${returnTab}`);
     }
   </script>
 </body>

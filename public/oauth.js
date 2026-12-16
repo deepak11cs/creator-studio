@@ -45,7 +45,7 @@ function getStorage() {
   return globalThis.localStorage || globalThis.sessionStorage;
 }
 
-export function buildOAuthPopupUrl(platform, settings, origin) {
+export function buildOAuthPopupUrl(platform, settings, origin, { reconnect = false } = {}) {
   if (platform !== "youtube") {
     throw new Error(`Unsupported platform: ${platform}`);
   }
@@ -64,7 +64,7 @@ export function buildOAuthPopupUrl(platform, settings, origin) {
     redirect_uri: redirectUri,
     response_type: "token",
     scope: scopes,
-    prompt: "consent select_account",
+    prompt: reconnect ? "select_account" : "consent select_account",
     include_granted_scopes: "true",
     state,
   });
@@ -104,9 +104,11 @@ export async function completeBrowserOAuth({ platform, accessToken, expiresIn, s
   storage?.removeItem("cs_oauth_state");
 
   if (!accessToken) throw new Error("No access_token returned by Google OAuth");
-  const expiresAt = expiresIn
-    ? new Date(Date.now() + Number(expiresIn) * 1000).toISOString()
-    : null;
+  const expiresInSec = Number(expiresIn);
+  const expiresAt =
+    Number.isFinite(expiresInSec) && expiresInSec > 0
+      ? new Date(Date.now() + expiresInSec * 1000).toISOString()
+      : null;
 
   const granted = await fetchYouTubeGrantedScopes(accessToken, scope);
   const permissionReport = evaluatePermissions("youtube", granted);
