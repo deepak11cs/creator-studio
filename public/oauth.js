@@ -1,5 +1,33 @@
 import { store, uid } from "./db.js";
 
+// App Publisher OAuth Client IDs (optional defaults so end-users connect in 1 tap without setup)
+export const DEFAULT_OAUTH_CONFIG = {
+  youtubeClientId: "", // Google Cloud OAuth 2.0 Web Client ID (xxx.apps.googleusercontent.com)
+  instagramAppId: "",  // Meta App ID
+};
+
+export class MissingClientIdError extends Error {
+  constructor(platform) {
+    super(
+      platform === "youtube"
+        ? "Google OAuth Client ID is required to open YouTube sign-in."
+        : "Meta App ID is required to open Instagram sign-in."
+    );
+    this.name = "MissingClientIdError";
+    this.platform = platform;
+  }
+}
+
+export function getEffectiveClientId(platform, settings = {}) {
+  if (platform === "youtube") {
+    return (settings.youtubeClientId || DEFAULT_OAUTH_CONFIG.youtubeClientId || "").trim();
+  }
+  if (platform === "instagram") {
+    return (settings.instagramAppId || DEFAULT_OAUTH_CONFIG.instagramAppId || "").trim();
+  }
+  return "";
+}
+
 export const REQUIRED_PERMISSIONS = {
   youtube: [
     { scope: "https://www.googleapis.com/auth/youtube.upload", label: "Upload & schedule videos", publishCritical: true },
@@ -38,9 +66,9 @@ export function buildOAuthPopupUrl(platform, settings, origin, { rerequest = fal
   getStorage()?.setItem("cs_oauth_state", state);
 
   if (platform === "youtube") {
-    const clientId = (settings.youtubeClientId || "").trim();
+    const clientId = getEffectiveClientId("youtube", settings);
     if (!clientId) {
-      throw new Error("Add your Google OAuth Client ID in Settings first.");
+      throw new MissingClientIdError("youtube");
     }
     const scopes = REQUIRED_PERMISSIONS.youtube.map((p) => p.scope).join(" ");
     const params = new URLSearchParams({
@@ -56,9 +84,9 @@ export function buildOAuthPopupUrl(platform, settings, origin, { rerequest = fal
   }
 
   if (platform === "instagram") {
-    const appId = (settings.instagramAppId || "").trim();
+    const appId = getEffectiveClientId("instagram", settings);
     if (!appId) {
-      throw new Error("Add your Meta / Instagram App ID in Settings first.");
+      throw new MissingClientIdError("instagram");
     }
     const scopes = REQUIRED_PERMISSIONS.instagram.map((p) => p.scope).join(",");
     const params = new URLSearchParams({

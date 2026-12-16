@@ -10,7 +10,12 @@ import {
   sanitizeAccountsForExport,
   postsToCsv,
 } from "../public/db.js";
-import { buildOAuthPopupUrl, evaluatePermissions, isTokenExpired } from "../public/oauth.js";
+import {
+  buildOAuthPopupUrl,
+  evaluatePermissions,
+  isTokenExpired,
+  MissingClientIdError,
+} from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
 import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
 
@@ -196,4 +201,9 @@ test("evaluates YouTube and Instagram required permissions and flags missing sco
     { rerequest: true }
   );
   assert.match(rereqUrl, /auth_type=rerequest/);
+
+  assert.throws(
+    () => buildOAuthPopupUrl("youtube", {}, "https://studio.example.com"),
+    (err) => err instanceof MissingClientIdError && err.platform === "youtube"
+  );
 });

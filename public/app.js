@@ -1,9 +1,15 @@
 import { store, sanitizeAccountsForExport, postsToCsv } from "./db.js";
-import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oauth.js";
+import {
+  buildOAuthPopupUrl,
+  completeBrowserOAuth,
+  getEffectiveClientId,
+  isTokenExpired,
+  MissingClientIdError,
+} from "./oauth.js";
 import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 
-const APP_VERSION = "0.6.1";
+const APP_VERSION = "0.7.0";
 
 const state = {
   accounts: [],
@@ -207,8 +213,8 @@ async function loadSettingsAndReadiness() {
       <li>✅ Web App Manifest: <a href="./manifest.webmanifest" target="_blank">manifest.webmanifest</a></li>
       <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
       <li>${assetlinksLive && hasFps ? "✅" : "⚠️"} Asset Links: <a href="./.well-known/assetlinks.json" target="_blank">.well-known/assetlinks.json</a> ${hasFps ? "" : "(for Play Store fullscreen, also host at domain root /.well-known/assetlinks.json)"}</li>
-      <li>${settings.youtubeClientId ? "✅" : "ℹ️"} YouTube OAuth: ${settings.youtubeClientId ? "Configured" : "Add Client ID below or use Sandbox"}</li>
-      <li>${settings.instagramAppId ? "✅" : "ℹ️"} Instagram OAuth: ${settings.instagramAppId ? "Configured" : "Add Meta App ID below or use Sandbox/Token"}</li>
+      <li>${getEffectiveClientId("youtube", settings) ? "✅" : "ℹ️"} YouTube OAuth: ${getEffectiveClientId("youtube", settings) ? "Configured" : "Add Client ID below or on Connect"}</li>
+      <li>${getEffectiveClientId("instagram", settings) ? "✅" : "ℹ️"} Instagram OAuth: ${getEffectiveClientId("instagram", settings) ? "Configured" : "Add Meta App ID below or on Connect"}</li>
     </ul>
   `;
 
@@ -558,16 +564,53 @@ async function submitPost(publishImmediately) {
   switchTab("queue");
 }
 
+let pendingOAuthModalContext = { platform: "youtube", opts: {} };
+
+function openOAuthSetupModal(platform, opts = {}) {
+  pendingOAuthModalContext = { platform, opts };
+  const dlg = $("oauth-setup-dialog");
+  const appBase = new URL(".", location.href).href.replace(/\/$/, "");
+  const isYt = platform === "youtube";
+
+  $("oauth-modal-title").textContent = isYt ? "Connect YouTube in Browser" : "Connect Instagram in Browser";
+  $("oauth-modal-desc").textContent = isYt
+    ? "Google requires a Web OAuth Client ID to open YouTube sign-in. Paste it once below to jump straight to Google authorization:"
+    : "Meta requires a Facebook/Instagram App ID to open Instagram sign-in. Paste it once below to jump straight to Meta authorization:";
+  $("oauth-modal-origin").textContent = location.origin;
+  $("oauth-modal-redirect").textContent = `${appBase}/oauth-callback.html`;
+  $("oauth-console-link").href = isYt
+    ? "https://console.cloud.google.com/apis/credentials"
+    : "https://developers.facebook.com/apps/";
+  $("oauth-console-link").textContent = isYt ? "Open Google Cloud Console" : "Open Meta Developers";
+  $("oauth-modal-label").textContent = isYt ? "Google OAuth Client ID *" : "Meta / Instagram App ID *";
+  $("oauth-modal-client-id").placeholder = isYt ? "xxx.apps.googleusercontent.com" : "Meta App ID";
+  $("oauth-modal-client-id").value = getEffectiveClientId(platform, state.settings || {});
+
+  if (typeof dlg.showModal === "function") {
+    dlg.showModal();
+  } else {
+    dlg.setAttribute("open", "open");
+  }
+  setTimeout(() => $("oauth-modal-client-id")?.focus(), 50);
+}
+
+function closeOAuthSetupModal() {
+  const dlg = $("oauth-setup-dialog");
+  if (typeof dlg.close === "function" && dlg.open) dlg.close();
+  else dlg.removeAttribute("open");
+}
+
 function startOAuth(platform, opts = {}) {
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
     const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase, opts);
     window.location.assign(url);
   } catch (err) {
+    if (err instanceof MissingClientIdError) {
+      openOAuthSetupModal(platform, opts);
+      return;
+    }
     showToast(err.message, true);
-    switchTab("settings");
-    const targetInput = platform === "youtube" ? $("set-yt-id") : $("set-ig-id");
-    setTimeout(() => targetInput?.focus(), 100);
   }
 }
 
@@ -834,6 +877,29 @@ function wireEvents() {
 
   $("oauth-yt-btn").addEventListener("click", () => startOAuth("youtube"));
   $("oauth-ig-btn").addEventListener("click", () => startOAuth("instagram"));
+
+  $("oauth-modal-close").addEventListener("click", closeOAuthSetupModal);
+  $("oauth-copy-redirect").addEventListener("click", async () => {
+    const uri = $("oauth-modal-redirect").textContent;
+    try {
+      await navigator.clipboard.writeText(uri);
+      showToast("Redirect URI copied");
+    } catch {
+      showToast(uri);
+    }
+  });
+  $("oauth-setup-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = $("oauth-modal-client-id").value.trim();
+    if (!val) return;
+    const { platform, opts } = pendingOAuthModalContext;
+    const patch = platform === "youtube" ? { youtubeClientId: val } : { instagramAppId: val };
+    state.settings = await store.saveSettings(patch);
+    $("set-yt-id").value = state.settings.youtubeClientId || "";
+    $("set-ig-id").value = state.settings.instagramAppId || "";
+    closeOAuthSetupModal();
+    startOAuth(platform, opts);
+  });
 
   $("settings-form").addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -337,6 +337,31 @@
     </nav>
   </div>
 
+  <dialog id="oauth-setup-dialog" class="modal-dialog" aria-labelledby="oauth-modal-title">
+    <form id="oauth-setup-form" class="modal-card">
+      <div class="card-top">
+        <h3 id="oauth-modal-title" style="margin:0">Connect Account</h3>
+        <button id="oauth-modal-close" class="btn btn-ghost btn-xs" type="button">Close</button>
+      </div>
+      <p id="oauth-modal-desc" class="muted" style="margin:8px 0"></p>
+      <div class="media-box" style="margin-bottom:12px">
+        <div class="muted" style="font-size:0.78rem">Authorized JS Origin: <code id="oauth-modal-origin"></code></div>
+        <div class="muted" style="font-size:0.78rem">Redirect URI: <code id="oauth-modal-redirect"></code></div>
+        <div class="oauth-connect-row">
+          <button id="oauth-copy-redirect" class="btn btn-secondary btn-xs" type="button">Copy Redirect URI</button>
+          <a id="oauth-console-link" class="btn btn-ghost btn-xs" href="#" target="_blank" rel="noopener">Open Developer Console</a>
+        </div>
+      </div>
+      <div class="field" style="margin-bottom:12px">
+        <label id="oauth-modal-label" for="oauth-modal-client-id">Client ID *</label>
+        <input id="oauth-modal-client-id" type="text" required placeholder="Paste Client ID here..." />
+      </div>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit">Save &amp; Authorize in Browser</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="./app.js" type="module"></script>
 </body>
