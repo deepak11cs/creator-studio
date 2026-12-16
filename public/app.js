@@ -2,6 +2,8 @@ import { store } from "./db.js";
 import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oauth.js";
 import { publishTarget } from "./publishers.js";
 
+const APP_VERSION = "0.3.0";
+
 const state = {
   accounts: [],
   posts: [],
@@ -114,7 +116,7 @@ async function loadSettingsAndReadiness() {
   }
 
   $("pwa-readiness-card").innerHTML = `
-    <h3>Play Store &amp; App Readiness</h3>
+    <h3>Play Store &amp; App Readiness <span class="pill">v${APP_VERSION}</span></h3>
     <ul class="checklist">
       <li>${isHttps ? "✅" : "⚠️"} HTTPS Origin (required for Play Store TWA &amp; OAuth): <code>${escapeHtml(appBase)}</code></li>
       <li>✅ Web App Manifest: <a href="./manifest.webmanifest" target="_blank">manifest.webmanifest</a></li>
@@ -719,8 +721,16 @@ function wireEvents() {
   window.addEventListener("offline", () => $("offline-pill").classList.remove("hidden"));
 }
 
+function hasUnsavedComposeDraft() {
+  return Boolean($("post-title")?.value.trim() || $("post-caption")?.value.trim());
+}
+
 function promptAppUpdate(worker) {
   state.waitingWorker = worker;
+  if (!state.schedulerBusy && !hasUnsavedComposeDraft()) {
+    worker.postMessage({ type: "SKIP_WAITING" });
+    return;
+  }
   $("update-btn").classList.remove("hidden");
   showToast("New app update ready — tap Update App");
 }
@@ -736,9 +746,10 @@ function registerUpdatableServiceWorker() {
   });
 
   navigator.serviceWorker
-    .register("./sw.js")
+    .register("./sw.js", { updateViaCache: "none" })
     .then((reg) => {
       state.swRegistration = reg;
+      reg.update().catch(() => {});
       if (reg.waiting) promptAppUpdate(reg.waiting);
 
       reg.addEventListener("updatefound", () => {
@@ -751,9 +762,13 @@ function registerUpdatableServiceWorker() {
         });
       });
 
+      const triggerUpdateCheck = () => reg.update().catch(() => {});
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible") reg.update().catch(() => {});
+        if (document.visibilityState === "visible") triggerUpdateCheck();
       });
+      window.addEventListener("focus", triggerUpdateCheck);
+      window.addEventListener("online", triggerUpdateCheck);
+      setInterval(triggerUpdateCheck, 5 * 60_000);
     })
     .catch(() => {});
 }

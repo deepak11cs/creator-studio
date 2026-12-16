@@ -1,4 +1,4 @@
-const CACHE_NAME = "creator-studio-static-v4";
+const CACHE_NAME = "creator-studio-static-v5";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -16,7 +16,15 @@ const SHELL_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        SHELL_ASSETS.map((asset) =>
+          fetch(new Request(asset, { cache: "no-store" })).then((res) => {
+            if (res.ok) return cache.put(asset, res);
+          })
+        )
+      )
+    )
   );
 });
 
@@ -57,9 +65,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Network-first for HTML/JS/CSS/manifest so updates arrive cleanly while preserving offline fallback
+  // Revalidate with server first so installed web-mode PWAs always pick up fresh releases
   event.respondWith(
-    fetch(req)
+    fetch(new Request(req, { cache: "no-cache" }))
       .then((res) => {
         if (res && res.status === 200) {
           const clone = res.clone();
