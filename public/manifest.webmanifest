@@ -1,8 +1,8 @@
 {
   "id": "./?source=pwa",
-  "name": "Creator Studio — YouTube Content Scheduler",
+  "name": "Creator Studio — YouTube & Instagram Scheduler",
   "short_name": "Creator Studio",
-  "description": "Free installable web app to schedule YouTube videos & Shorts across unlimited channels with live audience and video metrics.",
+  "description": "Free installable web app to schedule YouTube videos, Shorts, and Instagram Reels, posts & stories across unlimited accounts with live metrics.",
   "start_url": "./?source=pwa",
   "scope": "./",
   "display": "standalone",
@@ -32,19 +32,19 @@
   ],
   "shortcuts": [
     {
-      "name": "Schedule YouTube Post",
+      "name": "Schedule Post",
       "short_name": "Create",
       "url": "./#compose",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Channel Metrics",
+      "name": "Live Metrics",
       "short_name": "Metrics",
       "url": "./#metrics",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]
     },
     {
-      "name": "Connected Channels",
+      "name": "Connected Accounts",
       "short_name": "Accounts",
       "url": "./#accounts",
       "icons": [{ "src": "./icons/icon-192.png", "sizes": "192x192" }]

@@ -94,9 +94,9 @@ export function buildOAuthPopupUrl(platform, settings, origin, { rerequest = fal
       redirect_uri: redirectUri,
       response_type: "token",
       scope: scopes,
-      auth_type: rerequest ? "rerequest" : "reauthenticate",
       state,
     });
+    if (rerequest) params.set("auth_type", "rerequest");
     return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
   }
 

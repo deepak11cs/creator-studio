@@ -7,19 +7,19 @@
   <meta name="theme-color" content="#0b0e14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Creator Studio is a free, installable YouTube scheduler and analytics web app. Connect unlimited YouTube channels, schedule videos & Shorts, and track free live channel and video metrics." />
-  <meta name="keywords" content="youtube scheduler, youtube shorts scheduler, multi-channel youtube manager, free youtube analytics, youtube creator studio, installable pwa" />
+  <meta name="description" content="Creator Studio is a free, installable YouTube & Instagram scheduler and analytics web app. Connect unlimited channels and accounts, schedule videos, Shorts & Reels, and track free live metrics." />
+  <meta name="keywords" content="youtube scheduler, instagram scheduler, reels scheduler, youtube shorts scheduler, multi-account creator manager, free youtube analytics, free instagram analytics, creator studio pwa" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://deepak11cs.github.io/creator-studio/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Creator Studio" />
-  <meta property="og:title" content="Creator Studio — Free YouTube Video & Shorts Scheduler" />
-  <meta property="og:description" content="Connect unlimited YouTube channels with Google Sign-In, schedule videos & Shorts, and track free channel and video metrics." />
+  <meta property="og:title" content="Creator Studio — Free YouTube & Instagram Scheduler" />
+  <meta property="og:description" content="Connect unlimited YouTube channels & Instagram accounts, schedule videos, Shorts & Reels, and track free audience & post metrics." />
   <meta property="og:url" content="https://deepak11cs.github.io/creator-studio/" />
   <meta property="og:image" content="https://deepak11cs.github.io/creator-studio/icons/icon-512.png" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Creator Studio — Free YouTube Video & Shorts Scheduler" />
-  <meta name="twitter:description" content="Installable YouTube scheduler for unlimited channels with free audience & video metrics." />
+  <meta name="twitter:title" content="Creator Studio — Free YouTube & Instagram Scheduler" />
+  <meta name="twitter:description" content="Installable YouTube & Instagram scheduler for unlimited accounts with free audience & post metrics." />
   <meta name="twitter:image" content="https://deepak11cs.github.io/creator-studio/icons/icon-512.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
@@ -35,7 +35,7 @@
       "operatingSystem": "Android, Web",
       "url": "https://deepak11cs.github.io/creator-studio/",
       "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
-      "description": "Free installable web app to schedule YouTube videos and Shorts across unlimited connected channels with free channel and post metrics.",
+      "description": "Free installable web app to schedule YouTube videos, Shorts, and Instagram Reels, posts & stories across unlimited connected accounts with free audience and post metrics.",
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -43,7 +43,7 @@
       }
     }
   </script>
-  <title>Creator Studio — Free YouTube Video &amp; Shorts Scheduler</title>
+  <title>Creator Studio — Free YouTube &amp; Instagram Scheduler</title>
 </head>
 <body>
   <div class="app-shell">
@@ -52,7 +52,7 @@
         <img src="./icons/icon-192.png" alt="Creator Studio" class="brand-icon" />
         <div>
           <h1>Creator Studio</h1>
-          <span class="subtitle">Unlimited YouTube Channels</span>
+          <span class="subtitle">Unlimited YouTube &amp; Instagram</span>
         </div>
       </div>
       <div class="topbar-actions">
@@ -74,9 +74,9 @@
     <main class="main-content">
       <section class="stats-grid" aria-label="Overview">
         <div class="stat-card">
-          <span class="stat-label">Connected Channels</span>
+          <span class="stat-label">Connected Accounts</span>
           <strong id="stat-accounts" class="stat-value">0</strong>
-          <span class="stat-sub" id="stat-accounts-split">0 YouTube channels (Unlimited)</span>
+          <span class="stat-sub" id="stat-accounts-split">0 YT · 0 IG (Unlimited)</span>
         </div>
         <div class="stat-card">
           <span class="stat-label">Scheduled</span>
@@ -133,10 +133,10 @@
 
           <div class="field full">
             <div class="targets-header">
-              <label for="post-caption">Description</label>
-              <span id="caption-counter" class="muted">0 / 5000 YT</span>
+              <label for="post-caption">Description / Caption</label>
+              <span id="caption-counter" class="muted">0 / 2200 IG · 5000 YT</span>
             </div>
-            <textarea id="post-caption" rows="4" placeholder="Write your YouTube video description..."></textarea>
+            <textarea id="post-caption" rows="4" placeholder="Write your YouTube description or Instagram caption..."></textarea>
             <div class="template-bar">
               <select id="template-select" aria-label="Caption templates">
                 <option value="">Insert saved caption/hashtag template...</option>
@@ -152,6 +152,9 @@
             <select id="post-kind">
               <option value="video">YouTube Video</option>
               <option value="short">YouTube Short</option>
+              <option value="reel">Instagram Reel</option>
+              <option value="image">Instagram Post (Image)</option>
+              <option value="story">Instagram Story</option>
             </select>
           </div>
 
@@ -166,10 +169,10 @@
 
           <div class="field full">
             <div class="targets-header">
-              <label for="post-tags">Video Tags (comma-separated)</label>
-              <span id="hashtag-counter" class="muted">0 tags</span>
+              <label for="post-tags">Tags / Hashtags (comma-separated)</label>
+              <span id="hashtag-counter" class="muted">0 / 30 IG tags</span>
             </div>
-            <input id="post-tags" type="text" placeholder="creator, vlog, shorts, tutorial" />
+            <input id="post-tags" type="text" placeholder="creator, vlog, reels, shorts" />
           </div>
 
           <div class="field full">
@@ -181,7 +184,7 @@
               </div>
               <div id="media-preview" class="media-preview hidden"></div>
               <input id="post-media-asset-id" type="hidden" />
-              <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video URL" />
+              <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video/image URL (required for Instagram unless Cloudinary preset set)" />
             </div>
           </div>
 
@@ -205,8 +208,8 @@
               <label>Target Accounts (Unlimited Multi-Select) *</label>
               <div class="target-bulk-actions">
                 <button class="btn btn-ghost btn-xs" id="sel-all-accounts" type="button">All</button>
-                <button class="btn btn-ghost btn-xs hidden" id="sel-yt-accounts" type="button">YouTube</button>
-                <button class="btn btn-ghost btn-xs hidden" id="sel-ig-accounts" type="button">Instagram</button>
+                <button class="btn btn-ghost btn-xs" id="sel-yt-accounts" type="button">YouTube</button>
+                <button class="btn btn-ghost btn-xs" id="sel-ig-accounts" type="button">Instagram</button>
                 <button class="btn btn-ghost btn-xs" id="sel-none-accounts" type="button">Clear</button>
               </div>
             </div>
@@ -240,12 +243,12 @@
         </div>
         <div id="metrics-summary-cards" class="stats-grid"></div>
         <div class="section-head" style="margin-top:8px">
-          <h3 style="margin:0">Per-Channel Audience &amp; Views</h3>
-          <span class="muted">Live YouTube channel stats</span>
+          <h3 style="margin:0">Per-Account Audience &amp; Views</h3>
+          <span class="muted">Live YouTube &amp; Instagram stats</span>
         </div>
         <div id="metrics-accounts-list" class="card-stack" style="margin-bottom:16px"></div>
         <div class="section-head">
-          <h3 style="margin:0">Published Video Performance</h3>
+          <h3 style="margin:0">Published Post Performance</h3>
           <span class="muted">Views, likes &amp; comments</span>
         </div>
         <div id="metrics-posts-list" class="card-stack"></div>
@@ -258,25 +261,29 @@
         </div>
 
         <div class="panel-card">
-          <h3>Sign in with Google to Connect YouTube</h3>
-          <p class="muted">Connect unlimited YouTube channels directly in your browser. Permissions are validated automatically and tokens stay AES-GCM encrypted on-device.</p>
+          <h3>Sign in to Connect YouTube or Instagram</h3>
+          <p class="muted">Connect unlimited YouTube channels and Instagram Business/Creator accounts directly in your browser. Permissions are validated automatically and tokens stay AES-GCM encrypted on-device.</p>
           <div class="oauth-connect-row" style="margin-top:10px">
             <button id="oauth-yt-btn" class="btn btn-google" type="button">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/><path fill="#34A853" d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.23 1.16-3.25 0-6-2.2-6.98-5.15H1.01v3.14C3.03 21.15 7.21 24 12 24Z"/><path fill="#FBBC05" d="M5.02 14c-.25-.72-.39-1.49-.39-2.28s.14-1.56.39-2.28V6.3H1.01A11.98 11.98 0 0 0 0 11.72c0 1.93.46 3.76 1.01 5.42L5.02 14Z"/><path fill="#EA4335" d="M12 4.75c1.79 0 3.4.62 4.66 1.82l3.49-3.49C18.08 1.19 15.3 0 12 0 7.21 0 3.03 2.85 1.01 6.86l4.01 3.14c.98-2.95 3.73-5.25 6.98-5.25Z"/></svg>
               <span>Sign in with Google (YouTube)</span>
             </button>
-            <button id="oauth-ig-btn" class="btn btn-ig hidden" type="button">Connect Instagram</button>
+            <button id="oauth-ig-btn" class="btn btn-ig" type="button">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+              <span>Sign in with Instagram (Meta)</span>
+            </button>
           </div>
         </div>
 
         <details class="panel-card">
           <summary style="cursor:pointer;font-weight:600">Advanced: Sandbox or Manual Access Token</summary>
-          <p class="muted" style="margin-top:8px">All connected channels stay securely encrypted on your device with no limits. Add Sandbox channels for testing or paste an API token.</p>
+          <p class="muted" style="margin-top:8px">All connected accounts stay securely encrypted on your device with no limits. Add Sandbox accounts for testing or paste an API token.</p>
           <form id="manual-account-form" class="form-grid compact">
             <div class="field">
               <label for="acc-platform">Platform</label>
               <select id="acc-platform">
                 <option value="youtube">YouTube</option>
+                <option value="instagram">Instagram</option>
               </select>
             </div>
             <div class="field">
@@ -298,8 +305,8 @@
         </details>
 
         <div class="accounts-toolbar">
-          <input id="accounts-search" type="search" placeholder="Search connected channels..." />
-          <div class="filter-row hidden">
+          <input id="accounts-search" type="search" placeholder="Search connected accounts..." />
+          <div class="filter-row">
             <button class="chip active" data-acc-platform="" type="button">All</button>
             <button class="chip" data-acc-platform="youtube" type="button">YouTube</button>
             <button class="chip" data-acc-platform="instagram" type="button">Instagram</button>
@@ -324,18 +331,18 @@
             <input id="set-yt-id" type="text" placeholder="xxx.apps.googleusercontent.com" />
             <small class="muted">Authorized JS Origin: <code class="origin-preview"></code> · Redirect URI: <code class="callback-preview"></code></small>
           </div>
-          <div class="field hidden">
+          <div class="field">
             <label for="set-ig-id">Meta / Instagram App ID</label>
             <input id="set-ig-id" type="text" placeholder="Meta App ID" />
             <small class="muted">Valid OAuth Redirect URI: <code class="callback-preview"></code></small>
           </div>
 
-          <div class="field hidden">
-            <label for="set-cld-name">Cloudinary Cloud Name</label>
+          <div class="field">
+            <label for="set-cld-name">Cloudinary Cloud Name (optional, for local IG files)</label>
             <input id="set-cld-name" type="text" placeholder="your-cloud-name" />
           </div>
-          <div class="field hidden">
-            <label for="set-cld-preset">Cloudinary Unsigned Upload Preset</label>
+          <div class="field">
+            <label for="set-cld-preset">Cloudinary Unsigned Upload Preset (optional)</label>
             <input id="set-cld-preset" type="text" placeholder="unsigned_preset" />
           </div>
 
@@ -362,7 +369,7 @@
       </section>
 
       <footer class="seo-footer">
-        <div><strong>Creator Studio</strong> — Free installable YouTube video &amp; Shorts scheduler for managing unlimited channels, automated publishing schedules, and live channel &amp; video performance metrics directly from your browser or Android home screen.</div>
+        <div><strong>Creator Studio</strong> — Free installable YouTube &amp; Instagram scheduler for managing unlimited channels and accounts, automated publishing schedules, and live audience &amp; post performance metrics directly from your browser or Android home screen.</div>
         <div style="margin-top:6px">
           <a href="./privacy.html">Privacy Policy</a> · <a href="./terms.html">Terms of Service</a>
         </div>

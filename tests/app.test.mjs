@@ -98,7 +98,7 @@ test("builds Google and Meta multi-account OAuth URLs without client_secret", ()
 
   const igUrl = buildOAuthPopupUrl("instagram", { instagramAppId: "meta-app-999" }, "https://studio.example.com");
   assert.match(igUrl, /facebook\.com\/v21\.0\/dialog\/oauth/);
-  assert.match(igUrl, /auth_type=reauthenticate/);
+  assert.doesNotMatch(igUrl, /auth_type=reauthenticate/);
 
   assert.equal(
     isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() - 1000).toISOString() }),
@@ -262,7 +262,7 @@ test("includes SEO files, canonical tags, and version.json for installed app upd
   assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.9.1");
+  assert.equal(ver.version, "0.10.0");
   assert.ok(fs.existsSync(path.join(publicDir, "privacy.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "terms.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "icons", "logo-120.png")));

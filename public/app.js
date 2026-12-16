@@ -15,8 +15,8 @@ import {
   refreshPublishedPostMetrics,
 } from "./metrics.js";
 
-const APP_VERSION = "0.9.1";
-const ENABLE_INSTAGRAM = false;
+const APP_VERSION = "0.10.0";
+const ENABLE_INSTAGRAM = true;
 
 const state = {
   accounts: [],
@@ -243,7 +243,7 @@ function renderQueue() {
   const items = state.posts.filter((p) => !filter || p.targets.some((t) => t.status === filter));
 
   if (!items.length) {
-    root.innerHTML = `<div class="panel-card muted">No scheduled videos yet. Open <strong>Create</strong> to schedule on YouTube.</div>`;
+    root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Create</strong> to schedule on YouTube &amp; Instagram.</div>`;
     return;
   }
 
