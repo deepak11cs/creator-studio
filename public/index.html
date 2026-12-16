@@ -180,15 +180,20 @@
       <section id="tab-accounts" class="tab-panel">
         <div class="section-head">
           <h2>Connected Accounts <span class="badge-unlimited">Unlimited</span></h2>
-          <div class="oauth-connect-row">
-            <button id="oauth-yt-btn" class="btn btn-yt btn-sm" type="button">+ YouTube OAuth</button>
-            <button id="oauth-ig-btn" class="btn btn-ig btn-sm" type="button">+ Instagram OAuth</button>
-          </div>
         </div>
 
         <div class="panel-card">
-          <h3>Quick Connect (Sandbox or Access Token)</h3>
-          <p class="muted">All connected accounts stay securely on your device with no limits. Add Sandbox accounts for testing or paste an API token.</p>
+          <h3>Connect in Browser</h3>
+          <p class="muted">Tap a platform to sign in directly in your browser and connect any number of channels or accounts.</p>
+          <div class="oauth-connect-row" style="margin-top:10px">
+            <button id="oauth-yt-btn" class="btn btn-yt" type="button">Connect YouTube</button>
+            <button id="oauth-ig-btn" class="btn btn-ig" type="button">Connect Instagram</button>
+          </div>
+        </div>
+
+        <details class="panel-card">
+          <summary style="cursor:pointer;font-weight:600">Advanced: Sandbox or Manual Access Token</summary>
+          <p class="muted" style="margin-top:8px">All connected accounts stay securely on your device with no limits. Add Sandbox accounts for testing or paste an API token.</p>
           <form id="manual-account-form" class="form-grid compact">
             <div class="field">
               <label for="acc-platform">Platform</label>
@@ -213,7 +218,7 @@
               <button class="btn btn-primary btn-sm" type="submit">Connect Account</button>
             </div>
           </form>
-        </div>
+        </details>
 
         <div class="accounts-toolbar">
           <input id="accounts-search" type="search" placeholder="Search connected accounts..." />

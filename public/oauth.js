@@ -1,9 +1,13 @@
 import { store, uid } from "./db.js";
 
+function getStorage() {
+  return globalThis.localStorage || globalThis.sessionStorage;
+}
+
 export function buildOAuthPopupUrl(platform, settings, origin) {
   const redirectUri = `${origin.replace(/\/$/, "")}/oauth-callback.html`;
   const state = `${platform}:${uid()}`;
-  sessionStorage.setItem("cs_oauth_state", state);
+  getStorage()?.setItem("cs_oauth_state", state);
 
   if (platform === "youtube") {
     const clientId = (settings.youtubeClientId || "").trim();
@@ -54,11 +58,12 @@ export function buildOAuthPopupUrl(platform, settings, origin) {
 }
 
 export async function completeBrowserOAuth({ platform, accessToken, expiresIn, state }) {
-  const expectedState = sessionStorage.getItem("cs_oauth_state");
+  const storage = getStorage();
+  const expectedState = storage?.getItem("cs_oauth_state");
   if (expectedState && state && expectedState !== state) {
     throw new Error("OAuth state mismatch; please try connecting again.");
   }
-  sessionStorage.removeItem("cs_oauth_state");
+  storage?.removeItem("cs_oauth_state");
 
   if (!accessToken) throw new Error("No access_token returned by OAuth provider");
   const expiresAt = expiresIn

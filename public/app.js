@@ -422,9 +422,12 @@ function startOAuth(platform) {
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
     const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase);
-    window.open(url, "_blank", "noopener,width=540,height=720");
+    window.location.assign(url);
   } catch (err) {
     showToast(err.message, true);
+    switchTab("settings");
+    const targetInput = platform === "youtube" ? $("set-yt-id") : $("set-ig-id");
+    setTimeout(() => targetInput?.focus(), 100);
   }
 }
 
@@ -762,8 +765,9 @@ async function init() {
   $("post-scheduled-at").value = toLocalInputValue();
   wireEvents();
 
-  const pendingOAuth = sessionStorage.getItem("cs_oauth_pending");
+  const pendingOAuth = localStorage.getItem("cs_oauth_pending") || sessionStorage.getItem("cs_oauth_pending");
   if (pendingOAuth) {
+    localStorage.removeItem("cs_oauth_pending");
     sessionStorage.removeItem("cs_oauth_pending");
     try {
       await handleOAuthPayload(JSON.parse(pendingOAuth));

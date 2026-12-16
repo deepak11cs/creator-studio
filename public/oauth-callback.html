@@ -29,7 +29,7 @@
       window.close();
     } else {
       try {
-        sessionStorage.setItem("cs_oauth_pending", JSON.stringify(payload));
+        localStorage.setItem("cs_oauth_pending", JSON.stringify(payload));
       } catch {}
       location.replace("./#accounts");
     }
