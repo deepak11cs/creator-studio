@@ -3,7 +3,7 @@ import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oaut
 import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 
-const APP_VERSION = "0.6.0";
+const APP_VERSION = "0.6.1";
 
 const state = {
   accounts: [],

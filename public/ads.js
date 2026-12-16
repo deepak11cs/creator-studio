@@ -1,7 +1,7 @@
 // App Publisher Google AdSense configuration (owned by app publisher, not end-users)
 export const ADSENSE_CONFIG = {
-  clientId: "", // e.g. "ca-pub-1234567890123456"
-  slotId: "",   // e.g. "1234567890"
+  clientId: "ca-pub-6161296660996591",
+  slotId: "", // Add your Display Ad Unit Slot ID (e.g. "1234567890") for the Queue banner
 };
 
 let loadedClientId = "";
