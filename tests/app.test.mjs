@@ -265,6 +265,8 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
   assert.match(html, /rel="canonical"/);
   assert.match(html, /application\/ld\+json/);
+  assert.match(html, /FAQPage/);
+  assert.match(html, /YouTube Content Manager/);
   assert.match(html, /property="og:title"/);
 
   const robots = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
@@ -275,7 +277,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.15.0");
+  assert.equal(ver.version, "0.15.1");
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);

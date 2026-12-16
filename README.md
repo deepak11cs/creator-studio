@@ -1,6 +1,6 @@
 # Creator Studio (PWA + Play Store TWA)
 
-Installable web app for scheduling YouTube videos & Shorts across unlimited connected channels with free channel and video analytics.
+Installable web app for managing YouTube content, scheduling videos & Shorts, and tracking channel analytics across unlimited connected channels.
 
 ## Local Preview
 Serve `public/` with any static HTTP server:

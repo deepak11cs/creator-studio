@@ -24,7 +24,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.15.0";
+const APP_VERSION = "0.15.1";
 const PAGE_SIZE = 10;
 
 const state = {

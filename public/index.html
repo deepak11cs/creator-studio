@@ -8,23 +8,27 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Creator Studio" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Creator Studio is a free, installable YouTube video & Shorts scheduler and analytics web app. Connect unlimited YouTube channels, schedule uploads, and track free live channel and video metrics." />
-  <meta name="keywords" content="youtube scheduler, youtube shorts scheduler, multi-channel youtube manager, free youtube analytics, youtube creator studio, installable pwa" />
+  <meta name="application-name" content="Creator Studio" />
+  <meta name="author" content="deepak11cs" />
+  <meta name="description" content="Manage your YouTube content across unlimited channels in one free, installable app. Schedule videos and Shorts, organize your content queue and calendar, and track live channel metrics." />
+  <meta name="keywords" content="youtube content manager, manage youtube content, multi-channel youtube manager, youtube video scheduler, youtube shorts scheduler, youtube content calendar, free youtube analytics, youtube creator studio, installable pwa" />
   <meta name="robots" content="index, follow" />
   <link rel="canonical" href="https://deepak11cs.github.io/creator-studio/" />
   <link rel="alternate" type="text/markdown" title="AI Agent Summary (llms.txt)" href="./llms.txt" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Creator Studio" />
-  <meta property="og:title" content="Creator Studio — Free YouTube Video & Shorts Scheduler" />
-  <meta property="og:description" content="Connect unlimited YouTube channels with Google Sign-In, schedule videos & Shorts, and track free channel and video metrics." />
+  <meta property="og:title" content="Creator Studio — Free YouTube Content Manager &amp; Scheduler" />
+  <meta property="og:description" content="Manage YouTube videos and Shorts across unlimited channels. Organize queues and calendars, schedule uploads with Google Sign-In, and track free live analytics." />
   <meta property="og:url" content="https://deepak11cs.github.io/creator-studio/" />
   <meta property="og:image" content="https://deepak11cs.github.io/creator-studio/icons/icon-512.png" />
+  <meta property="og:image:alt" content="Creator Studio YouTube Content Manager app icon" />
   <meta property="og:image:width" content="512" />
   <meta property="og:image:height" content="512" />
   <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="Creator Studio — Free YouTube Video & Shorts Scheduler" />
-  <meta name="twitter:description" content="Installable YouTube scheduler for unlimited channels with free audience & video metrics." />
+  <meta name="twitter:title" content="Creator Studio — Free YouTube Content Manager &amp; Scheduler" />
+  <meta name="twitter:description" content="Installable YouTube content manager and scheduler for unlimited channels with queue, calendar, templates, and free channel metrics." />
   <meta name="twitter:image" content="https://deepak11cs.github.io/creator-studio/icons/icon-512.png" />
+  <meta name="twitter:image:alt" content="Creator Studio YouTube Content Manager app icon" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -33,30 +37,78 @@
   <script type="application/ld+json">
     {
       "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "Creator Studio",
-      "applicationCategory": "BusinessApplication",
-      "operatingSystem": "Android, Web",
-      "softwareVersion": "0.15.0",
-      "url": "https://deepak11cs.github.io/creator-studio/",
-      "sameAs": "https://github.com/deepak11cs/creator-studio",
-      "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
-      "keywords": "youtube scheduler, youtube shorts scheduler, free youtube analytics, multi-channel youtube manager",
-      "description": "Free installable web app to schedule YouTube videos and Shorts across unlimited connected channels with free channel and video metrics.",
-      "featureList": [
-        "Unlimited YouTube channels via Google Sign-In",
-        "Native YouTube publishAt scheduling",
-        "Free subscribers, views, engagement rate, and 7-day cadence graphs",
-        "Offline-ready installable PWA with on-device AES-GCM token encryption"
-      ],
-      "offers": {
-        "@type": "Offer",
-        "price": "0",
-        "priceCurrency": "USD"
-      }
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "name": "Creator Studio",
+          "url": "https://deepak11cs.github.io/creator-studio/",
+          "description": "Free YouTube content manager, video and Shorts scheduler, and multi-channel analytics web app."
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "Creator Studio",
+          "applicationCategory": "BusinessApplication",
+          "operatingSystem": "Android, Web, Windows, macOS, Linux",
+          "softwareVersion": "0.15.1",
+          "url": "https://deepak11cs.github.io/creator-studio/",
+          "sameAs": "https://github.com/deepak11cs/creator-studio",
+          "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
+          "keywords": "youtube content manager, manage youtube channels, youtube scheduler, youtube shorts scheduler, youtube content calendar, free youtube analytics",
+          "description": "Free installable app to manage YouTube content, schedule videos and Shorts, organize queues and calendars, and track analytics across unlimited channels.",
+          "featureList": [
+            "Manage unlimited YouTube channels with one-click channel switcher",
+            "Content queue, calendar view, reusable title/description/tag templates, and CSV export",
+            "Native YouTube publishAt scheduling for Videos and Shorts via Google Sign-In",
+            "Free subscriber, view, engagement rate, 7-day cadence, and top video analytics charts",
+            "Installable offline-ready PWA with on-device AES-GCM 256-bit encrypted tokens"
+          ],
+          "offers": {
+            "@type": "Offer",
+            "price": "0",
+            "priceCurrency": "USD"
+          }
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "How can I manage multiple YouTube channels for free?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Open the Accounts tab in Creator Studio and sign in with Google for each YouTube channel. There is no channel limit, and you can switch channels globally from the header to filter your queue, calendar, and analytics."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does Creator Studio schedule YouTube videos and Shorts automatically?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. Scheduled uploads use YouTube Data API v3 native publishAt timestamps, so YouTube publishes your videos and Shorts automatically at your chosen date and time even when your device is offline."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What YouTube analytics can I track in Creator Studio?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "You can track subscribers, total channel views, engagement rate, average views per video, likes, comments, 7-day publishing cadence, delivery status breakdown, and paginated per-video performance across all channels or a single channel."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Where are my YouTube tokens and content data stored?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "All connected channel tokens and local queue data stay on your own device in IndexedDB with Web Crypto AES-GCM encryption, never sent to third-party servers."
+              }
+            }
+          ]
+        }
+      ]
     }
   </script>
-  <title>Creator Studio — Free YouTube Video &amp; Shorts Scheduler</title>
+  <title>Creator Studio — Free YouTube Content Manager &amp; Scheduler</title>
 </head>
 <body>
   <header class="topbar">
@@ -386,14 +438,28 @@
       </section>
 
       <footer class="seo-footer">
-        <div><strong>Creator Studio</strong> — Free installable YouTube video &amp; Shorts scheduler for managing unlimited channels, automated publishing schedules, and live channel &amp; video performance graphs directly from your browser or Android home screen.</div>
+        <div><strong>Creator Studio</strong> — Free installable YouTube content manager and scheduler for organizing content queues, calendars, templates, and live channel &amp; video analytics across unlimited YouTube channels.</div>
         <div class="muted" style="margin-top:6px">
-          Features: Multi-channel Google Sign-In · Native YouTube <code>publishAt</code> scheduling · Live channel &amp; video analytics charts · CSV export · Encrypted on-device storage
+          Content Management Tools: Multi-channel Google Sign-In · Queue &amp; Calendar planner · Native YouTube <code>publishAt</code> scheduling · Live subscribers, views &amp; engagement charts · CSV export &amp; safe backups · Encrypted on-device storage
         </div>
-        <div style="margin-top:6px">
-          <a href="./privacy.html">Privacy Policy</a> · <a href="./terms.html">Terms of Service</a>
+        <details class="seo-faq" style="margin-top:8px">
+          <summary style="cursor:pointer;font-weight:600">About Managing YouTube Content &amp; FAQ</summary>
+          <div style="margin-top:6px">
+            <p style="margin:4px 0"><strong>Manage unlimited channels:</strong> Connect multiple YouTube channels in <a href="#accounts">Accounts</a> and filter your queue, calendar, and <a href="#metrics">Metrics</a> from the top channel switcher.</p>
+            <p style="margin:4px 0"><strong>Schedule Videos &amp; Shorts:</strong> Use <a href="#compose">Create</a> with reusable description &amp; tag templates to upload via YouTube native <code>publishAt</code> scheduling.</p>
+            <p style="margin:4px 0"><strong>Privacy-first PWA:</strong> Install on Android or desktop for offline queue viewing, automatic app updates, and AES-GCM on-device token encryption.</p>
+          </div>
+        </details>
+        <div style="margin-top:8px">
+          <a href="./privacy.html">Privacy Policy</a> · <a href="./terms.html">Terms of Service</a> · <a href="./llms.txt">AI Summary (llms.txt)</a>
         </div>
       </footer>
+      <noscript>
+        <section class="panel-card" aria-label="Creator Studio Overview">
+          <h2>Manage Your YouTube Content With Creator Studio</h2>
+          <p>Creator Studio is a free, privacy-first YouTube content manager and scheduler. Enable JavaScript to connect unlimited YouTube channels, schedule videos and Shorts, view your content calendar, and inspect channel and video analytics.</p>
+        </section>
+      </noscript>
     </main>
 
     <nav class="mobile-nav" aria-label="Mobile Navigation">
