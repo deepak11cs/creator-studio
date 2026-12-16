@@ -24,7 +24,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.13.0";
+const APP_VERSION = "0.14.0";
 const ENABLE_INSTAGRAM = true;
 const PAGE_SIZE = 10;
 
@@ -876,6 +876,13 @@ function startOAuth(platform, opts = {}) {
 async function handleOAuthPayload(payload) {
   if (payload.error) {
     showToast(payload.errorDescription || payload.error, true);
+    return;
+  }
+  if (!payload.accessToken && payload.code) {
+    showToast(
+      "Meta returned an authorization code instead of a browser token. In Meta > Facebook Login for Business > Configurations, set Access Token to User access token and enable Client & Web OAuth login.",
+      true
+    );
     return;
   }
   try {

@@ -3,7 +3,8 @@ import { store, uid } from "./db.js";
 // App Publisher OAuth Client IDs (optional defaults so end-users connect in 1 tap without setup)
 export const DEFAULT_OAUTH_CONFIG = {
   youtubeClientId: "463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4.apps.googleusercontent.com",
-  instagramAppId: "",  // Meta App ID
+  instagramAppId: "1516350110436498",
+  instagramConfigId: "4321477984804980",
 };
 
 export class MissingClientIdError extends Error {
@@ -26,6 +27,17 @@ export function getEffectiveClientId(platform, settings = {}) {
     return (settings.instagramAppId || DEFAULT_OAUTH_CONFIG.instagramAppId || "").trim();
   }
   return "";
+}
+
+export function getEffectiveInstagramConfigId(settings = {}) {
+  if (settings.instagramConfigId !== undefined) {
+    return String(settings.instagramConfigId || "").trim();
+  }
+  const customApp = String(settings.instagramAppId || "").trim();
+  if (customApp && customApp !== DEFAULT_OAUTH_CONFIG.instagramAppId) {
+    return "";
+  }
+  return DEFAULT_OAUTH_CONFIG.instagramConfigId;
 }
 
 export const REQUIRED_PERMISSIONS = {
@@ -88,14 +100,19 @@ export function buildOAuthPopupUrl(platform, settings, origin, { rerequest = fal
     if (!appId) {
       throw new MissingClientIdError("instagram");
     }
-    const scopes = REQUIRED_PERMISSIONS.instagram.map((p) => p.scope).join(",");
+    const configId = getEffectiveInstagramConfigId(settings);
     const params = new URLSearchParams({
       client_id: appId,
       redirect_uri: redirectUri,
       response_type: "token",
-      scope: scopes,
       state,
     });
+    if (configId) {
+      params.set("config_id", configId);
+      params.set("override_default_response_type", "true");
+    } else {
+      params.set("scope", REQUIRED_PERMISSIONS.instagram.map((p) => p.scope).join(","));
+    }
     if (rerequest) params.set("auth_type", "rerequest");
     return `https://www.facebook.com/v21.0/dialog/oauth?${params.toString()}`;
   }

@@ -1,4 +1,4 @@
-const CACHE_NAME = "creator-studio-static-v18";
+const CACHE_NAME = "creator-studio-static-v19";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

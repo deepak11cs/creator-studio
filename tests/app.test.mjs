@@ -221,10 +221,19 @@ test("evaluates YouTube and Instagram required permissions and flags missing sco
     /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/
   );
 
-  assert.throws(
-    () => buildOAuthPopupUrl("instagram", {}, "https://studio.example.com"),
-    (err) => err instanceof MissingClientIdError && err.platform === "instagram"
+  const defaultIgUrl = buildOAuthPopupUrl("instagram", {}, "https://deepak11cs.github.io/creator-studio");
+  assert.match(defaultIgUrl, /client_id=1516350110436498/);
+  assert.match(defaultIgUrl, /config_id=4321477984804980/);
+  assert.match(defaultIgUrl, /override_default_response_type=true/);
+  assert.match(defaultIgUrl, /response_type=token/);
+  assert.doesNotMatch(defaultIgUrl, /&scope=/);
+
+  const emptyCfg = buildOAuthPopupUrl(
+    "instagram",
+    { instagramAppId: "meta-custom", instagramConfigId: "" },
+    "https://studio.example.com"
   );
+  assert.match(emptyCfg, /scope=/);
 });
 
 test("aggregates free YouTube & Instagram audience and post engagement metrics", () => {
@@ -274,7 +283,7 @@ test("includes SEO files, canonical tags, and version.json for installed app upd
   assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.13.0");
+  assert.equal(ver.version, "0.14.0");
   const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"));
   assert.equal(manifest.prefer_related_applications, false);
   assert.ok(fs.existsSync(path.join(publicDir, "privacy.html")));
