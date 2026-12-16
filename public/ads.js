@@ -1,3 +1,9 @@
+// App Publisher Google AdSense configuration (owned by app publisher, not end-users)
+export const ADSENSE_CONFIG = {
+  clientId: "", // e.g. "ca-pub-1234567890123456"
+  slotId: "",   // e.g. "1234567890"
+};
+
 let loadedClientId = "";
 
 export function isValidAdSenseClient(clientId) {
@@ -29,38 +35,22 @@ function loadAdSenseScript(clientId) {
 }
 
 /**
- * Renders a single non-invasive, clearly labeled banner slot below the Queue feed.
- * Reads only public publisher/slot IDs — never accesses accounts, tokens, or posts.
+ * Renders the app publisher's non-invasive AdSense banner below the Queue feed.
+ * Reads only ADSENSE_CONFIG — never accesses accounts, tokens, or posts.
  */
-export async function renderNonInvasiveAd(container, settings) {
+export async function renderNonInvasiveAd(container, config = ADSENSE_CONFIG) {
   if (!container) return;
-  const enabled = settings?.adsEnabled !== false;
-  if (!enabled) {
+
+  const clientId = String(config?.clientId || "").trim();
+  const slotId = String(config?.slotId || "").trim();
+
+  if (!isValidAdSenseClient(clientId) || !isValidAdSlot(slotId)) {
     container.innerHTML = "";
     container.classList.add("hidden");
     return;
   }
 
-  const clientId = String(settings?.adsenseClientId || "").trim();
-  const slotId = String(settings?.adsenseSlotId || "").trim();
-
   container.classList.remove("hidden");
-
-  if (!isValidAdSenseClient(clientId) || !isValidAdSlot(slotId)) {
-    container.innerHTML = `
-      <div class="ad-card ad-placeholder">
-        <div class="ad-head">
-          <span class="ad-label">Sponsored</span>
-          <span class="muted">Non-invasive ad space</span>
-        </div>
-        <div class="muted" style="font-size:0.8rem">
-          Add your Google AdSense Publisher ID (<code>ca-pub-...</code>) &amp; Slot ID in <strong>Settings</strong> to activate live Google Ads.
-        </div>
-      </div>
-    `;
-    return;
-  }
-
   container.innerHTML = `
     <div class="ad-card">
       <div class="ad-head">

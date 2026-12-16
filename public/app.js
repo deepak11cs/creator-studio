@@ -3,7 +3,7 @@ import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oaut
 import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 
-const APP_VERSION = "0.5.0";
+const APP_VERSION = "0.6.0";
 
 const state = {
   accounts: [],
@@ -175,9 +175,6 @@ async function loadSettingsAndReadiness() {
   $("set-cld-preset").value = settings.cloudinaryUploadPreset || "";
   $("set-twa-pkg").value = settings.twaPackageName || "app.creatorstudio.twa";
   $("set-twa-fps").value = (settings.twaSha256Fingerprints || []).join(", ");
-  $("set-ad-client").value = settings.adsenseClientId || "";
-  $("set-ad-slot").value = settings.adsenseSlotId || "";
-  $("set-ads-enabled").checked = settings.adsEnabled !== false;
 
   const appBase = new URL(".", location.href).href.replace(/\/$/, "");
   document.querySelectorAll(".origin-preview").forEach((el) => {
@@ -215,7 +212,7 @@ async function loadSettingsAndReadiness() {
     </ul>
   `;
 
-  await renderNonInvasiveAd($("ad-slot-queue"), settings);
+  await renderNonInvasiveAd($("ad-slot-queue"));
 }
 
 function renderQueue() {
@@ -852,9 +849,6 @@ function wireEvents() {
         cloudinaryUploadPreset: $("set-cld-preset").value.trim(),
         twaPackageName: $("set-twa-pkg").value.trim() || "app.creatorstudio.twa",
         twaSha256Fingerprints: fps,
-        adsenseClientId: $("set-ad-client").value.trim(),
-        adsenseSlotId: $("set-ad-slot").value.trim(),
-        adsEnabled: $("set-ads-enabled").checked,
       });
       showToast("Configuration saved on-device");
       await loadSettingsAndReadiness();
