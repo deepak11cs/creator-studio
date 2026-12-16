@@ -24,7 +24,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.12.0";
+const APP_VERSION = "0.13.0";
 const ENABLE_INSTAGRAM = true;
 const PAGE_SIZE = 10;
 
@@ -544,12 +544,10 @@ function renderMetrics() {
       pagedRows.items
         .map(
           (row) => `
-          <div class="panel-card" style="margin-bottom:0">
-            <div class="card-top">
-              <div>
-                <strong>${escapeHtml(row.title)}</strong>
-                <div class="muted">${escapeHtml(row.subtitle)}${row.url ? ` · <a href="${escapeHtml(row.url)}" target="_blank" rel="noopener">Open</a>` : ""}</div>
-              </div>
+          <div class="panel-card content-row" style="margin-bottom:0">
+            <div class="content-title" title="${escapeHtml(row.title)}">${escapeHtml(row.title)}</div>
+            <div class="content-meta-row">
+              <div class="muted">${escapeHtml(row.subtitle)}${row.url ? ` · <a href="${escapeHtml(row.url)}" target="_blank" rel="noopener">Open</a>` : ""}</div>
               <div class="badges">
                 <span class="pill">${escapeHtml(formatCompactNumber(row.views))} views</span>
                 <span class="pill pill-ok">${escapeHtml(formatCompactNumber(row.likes))} likes</span>

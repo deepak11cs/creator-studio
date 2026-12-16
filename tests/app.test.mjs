@@ -274,12 +274,16 @@ test("includes SEO files, canonical tags, and version.json for installed app upd
   assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.12.0");
+  assert.equal(ver.version, "0.13.0");
   const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"));
   assert.equal(manifest.prefer_related_applications, false);
   assert.ok(fs.existsSync(path.join(publicDir, "privacy.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "terms.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "icons", "logo-120.png")));
+  assert.ok(fs.existsSync(path.join(publicDir, "llms.txt")));
+  assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
+  assert.match(robots, /OAI-SearchBot/);
+  assert.match(robots, /PerplexityBot/);
 });
 
 test("filters metrics by selected account and renders SVG analytics charts", () => {
