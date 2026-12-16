@@ -46,7 +46,7 @@ test("supports unlimited YouTube channel normalization", () => {
   assert.equal(channels.length, 30);
   assert.equal(channels[0].platform, "youtube");
   assert.equal(channels[0].handle, "creator_0");
-  assert.equal(channels[0].authMode, "sandbox");
+  assert.equal(channels[0].authMode, "oauth");
 });
 
 test("builds multi-channel scheduled post targeting all selected YouTube channels", () => {
@@ -268,6 +268,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.match(html, /FAQPage/);
   assert.match(html, /YouTube Content Manager/);
   assert.match(html, /property="og:title"/);
+  assert.doesNotMatch(html, /manual-account-form/);
 
   const robots = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
   assert.match(robots, /Sitemap:/);
@@ -277,7 +278,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.15.1");
+  assert.equal(ver.version, "0.15.2");
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);

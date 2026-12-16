@@ -1,4 +1,4 @@
-import { store, uid } from "./db.js";
+import { store } from "./db.js";
 import { isTokenExpired } from "./oauth.js";
 
 export function buildHashtagCaption(caption, tags = []) {
@@ -53,14 +53,6 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
   const account = await store.getAccountWithSecret(target.accountId);
   if (!account) throw new Error("Connected channel no longer exists");
   if (!account.active) throw new Error("Channel is paused");
-
-  if (account.authMode === "sandbox") {
-    const simId = `sim_youtube_${uid().slice(0, 8)}`;
-    return {
-      remotePostId: simId,
-      remoteUrl: `https://youtube.com/watch?v=${simId}`,
-    };
-  }
 
   if (account.authMode === "oauth" && account.canPublish === false) {
     const missing = (account.missingPermissions || [])

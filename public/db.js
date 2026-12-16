@@ -124,7 +124,7 @@ export function normalizeAccountInput(input) {
   const platform = "youtube";
   const handle = String(input.handle || "").trim();
   if (!handle) throw new Error("Channel handle is required");
-  const authMode = input.authMode || (input.accessToken ? "token" : "sandbox");
+  const authMode = input.authMode || "oauth";
   const now = new Date().toISOString();
   return {
     id: input.id || uid(),

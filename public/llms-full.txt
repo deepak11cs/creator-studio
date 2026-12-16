@@ -12,7 +12,7 @@ YouTube creators and agencies managing multiple channels often hit arbitrary cha
 1. **Manage Unlimited YouTube Channels (`#accounts`)**:
    - Connect any number of YouTube channels via Google OAuth 2.0 (`youtube.upload`, `youtube.readonly`, `youtube.force-ssl`) with automatic permission validation.
    - Switch between "All Channels" or any specific channel from the fixed top header selector.
-   - Search connected channels or test workflows safely in Sandbox mode.
+   - Search connected channels by name or handle.
 2. **Plan, Reuse Templates & Schedule (`#compose`)**:
    - Supports standard YouTube Videos and YouTube Shorts.
    - Live character/tag counters, reusable description & tag templates, local video preview, quick scheduling presets, and multi-channel publishing targets.

@@ -24,7 +24,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.15.1";
+const APP_VERSION = "0.15.2";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -773,7 +773,7 @@ async function submitPost(publishImmediately) {
     const ytOAuthIds = new Set();
     for (const t of post.targets) {
       const acc = await store.getAccount(t.accountId);
-      if (acc?.platform === "youtube" && acc.authMode !== "sandbox") ytOAuthIds.add(t.id);
+      if (acc?.platform === "youtube") ytOAuthIds.add(t.id);
     }
     if (ytOAuthIds.size) {
       await executeTargets(post, (t) => ytOAuthIds.has(t.id), { useNativeYouTubeSchedule: true });
@@ -1090,25 +1090,6 @@ function wireEvents() {
         showToast("Channel disconnected");
         await refreshAll();
       }
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  $("manual-account-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const token = $("acc-token").value.trim();
-      await store.upsertAccount({
-        platform: "youtube",
-        handle: $("acc-handle").value.trim(),
-        displayName: $("acc-display").value.trim() || null,
-        accessToken: token,
-        authMode: token ? "token" : "sandbox",
-      });
-      $("manual-account-form").reset();
-      showToast("Channel connected");
-      await refreshAll();
     } catch (err) {
       showToast(err.message, true);
     }

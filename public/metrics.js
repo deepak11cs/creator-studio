@@ -223,23 +223,6 @@ export async function refreshAllAccountMetrics() {
     const acc = await store.getAccountWithSecret(view.id);
     if (!acc) continue;
 
-    if (acc.authMode === "sandbox") {
-      const sampleItems = [
-        { id: "s1", title: "Channel Intro Short", views: 4200, likes: 310, comments: 28, url: "" },
-        { id: "s2", title: "Studio Workflow Tutorial", views: 2850, likes: 195, comments: 19, url: "" },
-      ];
-      const saved = await store.upsertAccount({
-        ...acc,
-        followerCount: acc.followerCount || 12400,
-        totalViews: acc.totalViews || 185000,
-        mediaCount: acc.mediaCount || 24,
-        recentItems: sampleItems,
-        lastSyncedAt: new Date().toISOString(),
-      });
-      updated.push(saved);
-      continue;
-    }
-
     if (isTokenExpired(acc) || !acc.accessToken) {
       errors.push(`${acc.handle}: token expired`);
       continue;
@@ -285,19 +268,6 @@ export async function refreshPublishedPostMetrics() {
       }
       const acc = await store.getAccountWithSecret(target.accountId);
       if (!acc) continue;
-
-      if (acc.authMode === "sandbox") {
-        await store.updateTargetState(post.id, target.id, {
-          metrics: {
-            views: 1240,
-            likes: 94,
-            comments: 12,
-            updatedAt: new Date().toISOString(),
-          },
-        });
-        refreshedTargets++;
-        continue;
-      }
 
       if (isTokenExpired(acc) || !acc.accessToken) continue;
 
