@@ -18,6 +18,7 @@ import {
 } from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
 import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
+import { aggregateAudienceMetrics, formatCompactNumber } from "../public/metrics.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
 
@@ -206,4 +207,40 @@ test("evaluates YouTube and Instagram required permissions and flags missing sco
     () => buildOAuthPopupUrl("youtube", {}, "https://studio.example.com"),
     (err) => err instanceof MissingClientIdError && err.platform === "youtube"
   );
+});
+
+test("aggregates free YouTube & Instagram audience and post engagement metrics", () => {
+  const accounts = [
+    normalizeAccountInput({
+      id: "yt1",
+      platform: "youtube",
+      handle: "yt_main",
+      followerCount: 12500,
+      totalViews: 450000,
+      mediaCount: 42,
+    }),
+    normalizeAccountInput({
+      id: "ig1",
+      platform: "instagram",
+      handle: "ig_main",
+      followerCount: 8400,
+      mediaCount: 110,
+    }),
+  ];
+  const posts = [
+    {
+      id: "p1",
+      targets: [
+        { status: "published", metrics: { views: 1200, likes: 90, comments: 14 } },
+        { status: "scheduled" },
+      ],
+    },
+  ];
+  const agg = aggregateAudienceMetrics(accounts, posts);
+  assert.equal(agg.totalAudience, 20900);
+  assert.equal(agg.youtubeViews, 450000);
+  assert.equal(agg.trackedLikes, 90);
+  assert.equal(agg.trackedComments, 14);
+  assert.equal(formatCompactNumber(12500), "12.5K");
+  assert.equal(formatCompactNumber(2000000), "2M");
 });

@@ -212,6 +212,8 @@ input:focus, select:focus, textarea:focus {
 .btn-ghost { background: transparent; color: var(--muted); border: 1px solid var(--border); }
 .btn-danger { background: rgba(244, 63, 94, 0.16); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.35); }
 .btn-yt { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.4); }
+.btn-google { background: #ffffff; color: #1f2937; border: 1px solid #e5e7eb; }
+.btn-google:hover { background: #f3f4f6; }
 .btn-ig { background: rgba(236, 72, 153, 0.18); color: #f9a8d4; border: 1px solid rgba(236, 72, 153, 0.4); }
 
 .filter-row, .oauth-connect-row, .schedule-row, .media-upload-row, .form-actions, .target-bulk-actions {

@@ -8,8 +8,14 @@ import {
 } from "./oauth.js";
 import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
+import {
+  aggregateAudienceMetrics,
+  formatCompactNumber,
+  refreshAllAccountMetrics,
+  refreshPublishedPostMetrics,
+} from "./metrics.js";
 
-const APP_VERSION = "0.7.0";
+const APP_VERSION = "0.8.0";
 
 const state = {
   accounts: [],
@@ -132,6 +138,7 @@ async function refreshAll() {
 
   renderQueue();
   renderCalendar();
+  renderMetrics();
   renderAccounts();
   renderTargetPicker();
   renderTemplatesSelect();
@@ -310,6 +317,97 @@ function renderCalendar() {
   `
     )
     .join("");
+}
+
+function renderMetrics() {
+  const agg = aggregateAudienceMetrics(state.accounts, state.posts);
+  $("metrics-summary-cards").innerHTML = `
+    <div class="stat-card">
+      <span class="stat-label">Total Audience</span>
+      <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.totalAudience))}</strong>
+      <span class="stat-sub">${escapeHtml(formatCompactNumber(agg.youtubeSubscribers))} YT · ${escapeHtml(formatCompactNumber(agg.instagramFollowers))} IG</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Channel Views</span>
+      <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.youtubeViews))}</strong>
+      <span class="stat-sub">${agg.youtubeVideos} YouTube videos</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Tracked Post Views</span>
+      <strong class="stat-value accent-ok">${escapeHtml(formatCompactNumber(agg.trackedPostViews))}</strong>
+      <span class="stat-sub">${agg.publishedCount} published posts</span>
+    </div>
+    <div class="stat-card">
+      <span class="stat-label">Post Engagement</span>
+      <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.trackedLikes))}</strong>
+      <span class="stat-sub">Likes · ${escapeHtml(formatCompactNumber(agg.trackedComments))} comments</span>
+    </div>
+  `;
+
+  const accRoot = $("metrics-accounts-list");
+  if (!state.accounts.length) {
+    accRoot.innerHTML = `<div class="panel-card muted">Connect YouTube or Instagram accounts to view free channel &amp; profile metrics.</div>`;
+  } else {
+    accRoot.innerHTML = state.accounts
+      .map((a) => {
+        const audienceLabel = a.platform === "youtube" ? "subscribers" : "followers";
+        const viewsLine =
+          a.platform === "youtube" ? ` · ${formatCompactNumber(a.totalViews)} views` : "";
+        const synced = a.lastSyncedAt
+          ? `Synced ${new Date(a.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+          : "Not synced yet";
+        return `
+          <div class="panel-card" style="margin-bottom:0">
+            <div class="card-top">
+              <div>
+                <strong>${escapeHtml(a.displayName)}</strong> <span class="muted">${escapeHtml(a.handle)}</span>
+                <div class="muted" style="margin-top:4px">
+                  <strong>${escapeHtml(formatCompactNumber(a.followerCount))}</strong> ${audienceLabel} ·
+                  <strong>${escapeHtml(formatCompactNumber(a.mediaCount))}</strong> ${a.platform === "youtube" ? "videos" : "posts"}${escapeHtml(viewsLine)}
+                </div>
+              </div>
+              <div class="badges">
+                <span class="pill ${a.platform === "youtube" ? "pill-yt" : "pill-ig"}">${escapeHtml(a.platform.toUpperCase())}</span>
+                <span class="muted" style="font-size:0.76rem">${escapeHtml(synced)}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  const postRoot = $("metrics-posts-list");
+  const publishedTargets = [];
+  for (const p of state.posts) {
+    for (const t of p.targets || []) {
+      if (t.status === "published") publishedTargets.push({ post: p, target: t });
+    }
+  }
+  if (!publishedTargets.length) {
+    postRoot.innerHTML = `<div class="panel-card muted">No published posts yet. Published YouTube videos &amp; Instagram posts show views, likes, and comments here.</div>`;
+  } else {
+    postRoot.innerHTML = publishedTargets
+      .map(({ post, target }) => {
+        const m = target.metrics || {};
+        return `
+          <div class="panel-card" style="margin-bottom:0">
+            <div class="card-top">
+              <div>
+                <strong>${escapeHtml(post.title)}</strong>
+                <div class="muted">${escapeHtml(target.platform.toUpperCase())} ${escapeHtml(target.accountHandle)}</div>
+              </div>
+              <div class="badges">
+                <span class="pill">${escapeHtml(formatCompactNumber(m.views || 0))} views</span>
+                <span class="pill pill-ok">${escapeHtml(formatCompactNumber(m.likes || 0))} likes</span>
+                <span class="pill">${escapeHtml(formatCompactNumber(m.comments || 0))} comments</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+  }
 }
 
 function renderAccounts() {
@@ -663,6 +761,29 @@ function wireEvents() {
     if (!state.posts.length) return showToast("No scheduled posts to export", true);
     downloadTextFile("creator-studio-schedule.csv", postsToCsv(state.posts), "text/csv;charset=utf-8");
     showToast("Schedule exported as CSV");
+  });
+
+  $("refresh-metrics-btn").addEventListener("click", async () => {
+    const btn = $("refresh-metrics-btn");
+    btn.disabled = true;
+    btn.textContent = "Syncing...";
+    try {
+      const [accRes, postCount] = await Promise.all([
+        refreshAllAccountMetrics(),
+        refreshPublishedPostMetrics(),
+      ]);
+      await refreshAll();
+      if (accRes.errors.length) {
+        showToast(`Synced ${accRes.updated.length} account(s); ${accRes.errors[0]}`, true);
+      } else {
+        showToast(`Synced ${accRes.updated.length} account(s) & ${postCount} published post(s)`);
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Sync Live Metrics";
+    }
   });
 
   document.querySelectorAll("[data-acc-platform]").forEach((chip) => {
@@ -1117,7 +1238,7 @@ async function init() {
   }
 
   const hashTab = location.hash.replace("#", "");
-  if (["queue", "compose", "calendar", "accounts", "settings"].includes(hashTab)) {
+  if (["queue", "compose", "calendar", "metrics", "accounts", "settings"].includes(hashTab)) {
     switchTab(hashTab);
   }
 
