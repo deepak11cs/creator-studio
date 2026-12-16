@@ -203,9 +203,15 @@ test("evaluates YouTube and Instagram required permissions and flags missing sco
   );
   assert.match(rereqUrl, /auth_type=rerequest/);
 
+  const defaultYtUrl = buildOAuthPopupUrl("youtube", {}, "https://deepak11cs.github.io/creator-studio");
+  assert.match(
+    defaultYtUrl,
+    /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/
+  );
+
   assert.throws(
-    () => buildOAuthPopupUrl("youtube", {}, "https://studio.example.com"),
-    (err) => err instanceof MissingClientIdError && err.platform === "youtube"
+    () => buildOAuthPopupUrl("instagram", {}, "https://studio.example.com"),
+    (err) => err instanceof MissingClientIdError && err.platform === "instagram"
   );
 });
 

@@ -2,7 +2,7 @@ import { store, uid } from "./db.js";
 
 // App Publisher OAuth Client IDs (optional defaults so end-users connect in 1 tap without setup)
 export const DEFAULT_OAUTH_CONFIG = {
-  youtubeClientId: "", // Google Cloud OAuth 2.0 Web Client ID (xxx.apps.googleusercontent.com)
+  youtubeClientId: "463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4.apps.googleusercontent.com",
   instagramAppId: "",  // Meta App ID
 };
 
