@@ -1,4 +1,4 @@
-const CACHE_NAME = "creator-studio-static-v12";
+const CACHE_NAME = "creator-studio-static-v13";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -18,15 +18,17 @@ const SHELL_ASSETS = [
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) =>
-      Promise.all(
-        SHELL_ASSETS.map((asset) =>
-          fetch(new Request(asset, { cache: "no-store" })).then((res) => {
-            if (res.ok) return cache.put(asset, res);
-          })
+    caches.open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          SHELL_ASSETS.map((asset) =>
+            fetch(new Request(asset, { cache: "no-store" })).then((res) => {
+              if (res.ok) return cache.put(asset, res);
+            })
+          )
         )
       )
-    )
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -49,6 +51,12 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Never cache version.json so installed apps always detect new deployments
+  if (url.pathname.endsWith("/version.json")) {
+    event.respondWith(fetch(new Request(req, { cache: "no-store" })));
+    return;
+  }
 
   // Cache-first for static PNG icons
   if (url.pathname.includes("/icons/")) {

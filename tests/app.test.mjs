@@ -250,3 +250,17 @@ test("aggregates free YouTube & Instagram audience and post engagement metrics",
   assert.equal(formatCompactNumber(12500), "12.5K");
   assert.equal(formatCompactNumber(2000000), "2M");
 });
+
+test("includes SEO files, canonical tags, and version.json for installed app updates", () => {
+  const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+  assert.match(html, /rel="canonical"/);
+  assert.match(html, /application\/ld\+json/);
+  assert.match(html, /property="og:title"/);
+
+  const robots = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
+  assert.match(robots, /Sitemap:/);
+  assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
+
+  const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
+  assert.equal(ver.version, "0.9.0");
+});

@@ -15,7 +15,8 @@ import {
   refreshPublishedPostMetrics,
 } from "./metrics.js";
 
-const APP_VERSION = "0.8.1";
+const APP_VERSION = "0.9.0";
+const ENABLE_INSTAGRAM = false;
 
 const state = {
   accounts: [],
@@ -75,11 +76,14 @@ function updateComposeCounters() {
   $("title-counter").textContent = `${titleLen} / 100 YT`;
   $("title-counter").style.color = titleLen > 100 ? "var(--err)" : "";
 
-  $("caption-counter").textContent = `${captionLen} / 2200 IG · 5000 YT`;
-  $("caption-counter").style.color = captionLen > 2200 ? "var(--warn)" : "";
+  $("caption-counter").textContent = ENABLE_INSTAGRAM
+    ? `${captionLen} / 2200 IG · 5000 YT`
+    : `${captionLen} / 5000 YT`;
+  $("caption-counter").style.color =
+    ENABLE_INSTAGRAM && captionLen > 2200 ? "var(--warn)" : captionLen > 5000 ? "var(--err)" : "";
 
-  $("hashtag-counter").textContent = `${tags.length} / 30 IG tags`;
-  $("hashtag-counter").style.color = tags.length > 30 ? "var(--err)" : "";
+  $("hashtag-counter").textContent = ENABLE_INSTAGRAM ? `${tags.length} / 30 IG tags` : `${tags.length} tags`;
+  $("hashtag-counter").style.color = ENABLE_INSTAGRAM && tags.length > 30 ? "var(--err)" : "";
 }
 
 function clearMediaPreview() {
@@ -108,11 +112,14 @@ function showMediaPreview(fileOrBlob, label) {
 }
 
 async function refreshAll() {
-  const [accounts, posts, templates] = await Promise.all([
+  const [rawAccounts, posts, templates] = await Promise.all([
     store.listAccounts(),
     store.listPosts(),
     store.listTemplates(),
   ]);
+  const accounts = ENABLE_INSTAGRAM
+    ? rawAccounts
+    : rawAccounts.filter((a) => a.platform === "youtube");
   state.accounts = accounts;
   state.posts = posts;
   state.templates = templates;
@@ -131,7 +138,9 @@ async function refreshAll() {
   }
 
   $("stat-accounts").textContent = accounts.length;
-  $("stat-accounts-split").textContent = `${ytCount} YT · ${igCount} IG (Unlimited)`;
+  $("stat-accounts-split").textContent = ENABLE_INSTAGRAM
+    ? `${ytCount} YT · ${igCount} IG (Unlimited)`
+    : `${ytCount} YouTube channel${ytCount === 1 ? "" : "s"} (Unlimited)`;
   $("stat-scheduled").textContent = scheduled;
   $("stat-published").textContent = published;
   $("stat-failed").textContent = failed;
@@ -221,7 +230,7 @@ async function loadSettingsAndReadiness() {
       <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
       <li>${assetlinksLive && hasFps ? "✅" : "⚠️"} Asset Links: <a href="./.well-known/assetlinks.json" target="_blank">.well-known/assetlinks.json</a> ${hasFps ? "" : "(for Play Store fullscreen, also host at domain root /.well-known/assetlinks.json)"}</li>
       <li>${getEffectiveClientId("youtube", settings) ? "✅" : "ℹ️"} YouTube OAuth: ${getEffectiveClientId("youtube", settings) ? "Configured" : "Add Client ID below or on Connect"}</li>
-      <li>${getEffectiveClientId("instagram", settings) ? "✅" : "ℹ️"} Instagram OAuth: ${getEffectiveClientId("instagram", settings) ? "Configured" : "Add Meta App ID below or on Connect"}</li>
+      ${ENABLE_INSTAGRAM ? `<li>${getEffectiveClientId("instagram", settings) ? "✅" : "ℹ️"} Instagram OAuth: ${getEffectiveClientId("instagram", settings) ? "Configured" : "Add Meta App ID below or on Connect"}</li>` : ""}
     </ul>
   `;
 
@@ -234,7 +243,7 @@ function renderQueue() {
   const items = state.posts.filter((p) => !filter || p.targets.some((t) => t.status === filter));
 
   if (!items.length) {
-    root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Create</strong> to schedule across YouTube &amp; Instagram.</div>`;
+    root.innerHTML = `<div class="panel-card muted">No scheduled videos yet. Open <strong>Create</strong> to schedule on YouTube.</div>`;
     return;
   }
 
@@ -699,6 +708,10 @@ function closeOAuthSetupModal() {
 }
 
 function startOAuth(platform, opts = {}) {
+  if (platform === "instagram" && !ENABLE_INSTAGRAM) {
+    showToast("Instagram is currently disabled", true);
+    return;
+  }
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
     const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase, opts);
@@ -1148,16 +1161,17 @@ function wireEvents() {
   });
 
   $("check-update-btn").addEventListener("click", async () => {
-    if (!state.swRegistration) {
-      showToast("App updates require HTTPS or localhost");
-      return;
-    }
     try {
-      await state.swRegistration.update();
-      if (state.swRegistration.waiting) {
-        promptAppUpdate(state.swRegistration.waiting);
-      } else if (!state.swRegistration.installing) {
-        showToast("You are on the latest version");
+      const updated = await checkRemoteVersionAndUpdate(true);
+      if (!updated && state.swRegistration) {
+        await state.swRegistration.update();
+        if (state.swRegistration.waiting) {
+          promptAppUpdate(state.swRegistration.waiting);
+        } else if (!state.swRegistration.installing) {
+          showToast(`You are on the latest version (v${APP_VERSION})`);
+        }
+      } else if (!updated && !state.swRegistration) {
+        showToast(`You are on v${APP_VERSION}`);
       }
     } catch (err) {
       showToast(err.message, true);
@@ -1182,12 +1196,48 @@ function promptAppUpdate(worker) {
   showToast("New app update ready — tap Update App");
 }
 
+async function checkRemoteVersionAndUpdate(manual = false) {
+  try {
+    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return false;
+    const data = await res.json();
+    if (!data?.version || data.version === APP_VERSION) return false;
+
+    if (state.swRegistration) {
+      await state.swRegistration.update().catch(() => {});
+      if (state.swRegistration.waiting) {
+        promptAppUpdate(state.swRegistration.waiting);
+        return true;
+      }
+    }
+    if (!state.schedulerBusy && !hasUnsavedComposeDraft()) {
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      location.reload();
+      return true;
+    }
+    $("update-btn").classList.remove("hidden");
+    showToast(`Update v${data.version} available — tap Update App`);
+    return true;
+  } catch (err) {
+    if (manual) throw err;
+    return false;
+  }
+}
+
 function registerUpdatableServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
 
   let reloading = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (reloading) return;
+    if (state.schedulerBusy || hasUnsavedComposeDraft()) {
+      $("update-btn").classList.remove("hidden");
+      showToast("Update ready — tap Update App when finished");
+      return;
+    }
     reloading = true;
     location.reload();
   });
@@ -1197,6 +1247,7 @@ function registerUpdatableServiceWorker() {
     .then((reg) => {
       state.swRegistration = reg;
       reg.update().catch(() => {});
+      checkRemoteVersionAndUpdate(false);
       if (reg.waiting) promptAppUpdate(reg.waiting);
 
       reg.addEventListener("updatefound", () => {
@@ -1209,13 +1260,16 @@ function registerUpdatableServiceWorker() {
         });
       });
 
-      const triggerUpdateCheck = () => reg.update().catch(() => {});
+      const triggerUpdateCheck = () => {
+        reg.update().catch(() => {});
+        checkRemoteVersionAndUpdate(false);
+      };
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") triggerUpdateCheck();
       });
       window.addEventListener("focus", triggerUpdateCheck);
       window.addEventListener("online", triggerUpdateCheck);
-      setInterval(triggerUpdateCheck, 5 * 60_000);
+      setInterval(triggerUpdateCheck, 3 * 60_000);
     })
     .catch(() => {});
 }
