@@ -2,24 +2,23 @@
 
 URL: https://deepak11cs.github.io/creator-studio/
 Repository: https://github.com/deepak11cs/creator-studio
-Category: Creator Productivity, Social Media Scheduling, YouTube & Instagram Analytics
+Category: Creator Productivity, YouTube Scheduling, YouTube Channel Analytics
 Pricing: Free ($0)
 
 ## Problem Solved
-Creators and agencies managing multiple YouTube channels and Instagram accounts often hit arbitrary account caps or expensive monthly subscriptions. Creator Studio lets users connect unlimited accounts in-browser, schedule cross-platform content, and inspect performance charts for free.
+YouTube creators and agencies managing multiple channels often hit arbitrary account caps or expensive monthly subscriptions. Creator Studio lets users connect unlimited YouTube channels in-browser, schedule videos and Shorts, and inspect performance charts for free.
 
 ## Core Workflows
-1. **Connect Unlimited Accounts**:
-   - YouTube via Google OAuth 2.0 (`youtube.upload`, `youtube.readonly`, `youtube.force-ssl`) with multi-account selector (`prompt=consent select_account`) and scope validation.
-   - Instagram Business/Creator via Meta OAuth (`instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `business_management`) with permission validation.
-   - Sandbox mode available for instant local testing without API credentials.
+1. **Connect Unlimited YouTube Channels**:
+   - Google OAuth 2.0 (`youtube.upload`, `youtube.readonly`, `youtube.force-ssl`) with multi-account selector (`prompt=consent select_account`) and scope validation.
+   - Sandbox mode available for instant local testing.
 2. **Create & Schedule**:
-   - Supports YouTube Video, YouTube Short, Instagram Reel, Instagram Image Post, and Instagram Story.
-   - Live platform character/tag counters, reusable caption & hashtag templates, local media preview, quick time presets, and unlimited multi-account target selection.
-   - YouTube uploads support native `status.publishAt` scheduling so releases happen reliably on YouTube's servers.
+   - Supports YouTube Video and YouTube Short.
+   - Live title/description/tag counters, reusable description & tag templates, local video preview, quick time presets, and unlimited multi-channel target selection.
+   - Uploads support native `status.publishAt` scheduling so releases happen reliably on YouTube's servers.
 3. **Analytics & Graphs (`#metrics`)**:
-   - Fixed header with global account switcher (`All Accounts` or any individual channel/account).
-   - 6 KPIs (Audience, Total Channel Views, Engagement Rate, Avg Views/Video, Likes, Comments).
-   - 4 responsive SVG charts (Audience & Reach, Delivery Breakdown Donut, 7-Day Cadence, Top Performing Content) + paginated per-post breakdown.
+   - Fixed header with global channel switcher (`All Channels` or any individual channel).
+   - 6 KPIs (Subscribers, Total Channel Views, Engagement Rate, Avg Views/Video, Likes, Comments).
+   - 4 responsive SVG charts (Audience & Reach, Delivery Breakdown Donut, 7-Day Cadence, Top Performing Content) + paginated per-video breakdown.
 4. **Export & Backups**:
    - Export schedules to CSV (`creator-studio-schedule.csv`) and safe JSON backups (OAuth tokens automatically stripped).

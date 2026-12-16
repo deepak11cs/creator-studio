@@ -39,22 +39,16 @@ export function aggregateAudienceMetrics(accounts = [], posts = [], accountId = 
   let youtubeSubscribers = 0;
   let youtubeViews = 0;
   let youtubeVideos = 0;
-  let instagramFollowers = 0;
-  let instagramPosts = 0;
   let recentViews = 0;
   let recentLikes = 0;
   let recentComments = 0;
   let recentItemCount = 0;
 
   for (const a of scopedAccounts) {
-    if (a.platform === "youtube") {
-      youtubeSubscribers += Number(a.followerCount || 0);
-      youtubeViews += Number(a.totalViews || 0);
-      youtubeVideos += Number(a.mediaCount || 0);
-    } else if (a.platform === "instagram") {
-      instagramFollowers += Number(a.followerCount || 0);
-      instagramPosts += Number(a.mediaCount || 0);
-    }
+    if (a.platform !== "youtube") continue;
+    youtubeSubscribers += Number(a.followerCount || 0);
+    youtubeViews += Number(a.totalViews || 0);
+    youtubeVideos += Number(a.mediaCount || 0);
     for (const item of a.recentItems || []) {
       recentViews += Number(item.views || 0);
       recentLikes += Number(item.likes || 0);
@@ -85,7 +79,7 @@ export function aggregateAudienceMetrics(accounts = [], posts = [], accountId = 
     }
   }
 
-  const totalAudience = youtubeSubscribers + instagramFollowers;
+  const totalAudience = youtubeSubscribers;
   const combinedLikes = recentLikes || trackedLikes;
   const combinedComments = recentComments || trackedComments;
   const combinedViews = recentViews || trackedPostViews;
@@ -99,8 +93,6 @@ export function aggregateAudienceMetrics(accounts = [], posts = [], accountId = 
     youtubeSubscribers,
     youtubeViews,
     youtubeVideos,
-    instagramFollowers,
-    instagramPosts,
     publishedCount,
     scheduledCount,
     failedCount,
@@ -187,7 +179,7 @@ export function buildTopContentSeries(accounts = [], posts = [], accountId = "al
     }
   }
 
-  items.sort((a, b) => (b.views + b.engagement * 10) - (a.views + a.engagement * 10));
+  items.sort((a, b) => b.views + b.engagement * 10 - (a.views + a.engagement * 10));
   return items.slice(0, 6);
 }
 
@@ -221,25 +213,8 @@ async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId) {
   }));
 }
 
-async function fetchInstagramRecentItems(igUserId, accessToken) {
-  const res = await fetch(
-    `https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media?fields=id,caption,media_type,like_count,comments_count,timestamp,permalink&limit=8&access_token=${encodeURIComponent(accessToken)}`
-  );
-  if (!res.ok) return [];
-  const data = await res.json();
-  return (data.data || []).map((m) => ({
-    id: m.id,
-    title: (m.caption || m.media_type || "Instagram Post").split("\n")[0].slice(0, 50),
-    publishedAt: m.timestamp || "",
-    views: 0,
-    likes: Number(m.like_count || 0),
-    comments: Number(m.comments_count || 0),
-    url: m.permalink || "",
-  }));
-}
-
 export async function refreshAllAccountMetrics() {
-  const accounts = await store.listAccounts();
+  const accounts = await store.listAccounts("youtube");
   const updated = [];
   const errors = [];
 
@@ -249,19 +224,14 @@ export async function refreshAllAccountMetrics() {
     if (!acc) continue;
 
     if (acc.authMode === "sandbox") {
-      const sampleItems =
-        acc.platform === "youtube"
-          ? [
-              { id: "s1", title: "Channel Intro Short", views: 4200, likes: 310, comments: 28, url: "" },
-              { id: "s2", title: "Studio Workflow Tutorial", views: 2850, likes: 195, comments: 19, url: "" },
-            ]
-          : [
-              { id: "s3", title: "Behind the Scenes Reel", views: 3100, likes: 260, comments: 24, url: "" },
-            ];
+      const sampleItems = [
+        { id: "s1", title: "Channel Intro Short", views: 4200, likes: 310, comments: 28, url: "" },
+        { id: "s2", title: "Studio Workflow Tutorial", views: 2850, likes: 195, comments: 19, url: "" },
+      ];
       const saved = await store.upsertAccount({
         ...acc,
-        followerCount: acc.followerCount || (acc.platform === "youtube" ? 12400 : 8600),
-        totalViews: acc.totalViews || (acc.platform === "youtube" ? 185000 : 0),
+        followerCount: acc.followerCount || 12400,
+        totalViews: acc.totalViews || 185000,
         mediaCount: acc.mediaCount || 24,
         recentItems: sampleItems,
         lastSyncedAt: new Date().toISOString(),
@@ -276,45 +246,25 @@ export async function refreshAllAccountMetrics() {
     }
 
     try {
-      if (acc.platform === "youtube") {
-        const res = await fetch(
-          `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=${encodeURIComponent(acc.externalId)}`,
-          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
-        );
-        const data = await res.json();
-        const item = data.items?.[0];
-        if (res.ok && item) {
-          const uploadsId = item.contentDetails?.relatedPlaylists?.uploads;
-          const recentItems = await fetchYouTubeRecentItems(acc.accessToken, uploadsId);
-          const saved = await store.upsertAccount({
-            ...acc,
-            displayName: item.snippet?.title || acc.displayName,
-            followerCount: Number(item.statistics?.subscriberCount || 0),
-            totalViews: Number(item.statistics?.viewCount || 0),
-            mediaCount: Number(item.statistics?.videoCount || 0),
-            recentItems,
-            lastSyncedAt: new Date().toISOString(),
-          });
-          updated.push(saved);
-        }
-      } else if (acc.platform === "instagram") {
-        const fields = "id,username,name,followers_count,media_count";
-        const res = await fetch(
-          `https://graph.facebook.com/v21.0/${encodeURIComponent(acc.externalId)}?fields=${fields}&access_token=${encodeURIComponent(acc.accessToken)}`
-        );
-        const data = await res.json();
-        if (res.ok && data.id) {
-          const recentItems = await fetchInstagramRecentItems(acc.externalId, acc.accessToken);
-          const saved = await store.upsertAccount({
-            ...acc,
-            displayName: data.name || acc.displayName,
-            followerCount: Number(data.followers_count || 0),
-            mediaCount: Number(data.media_count || 0),
-            recentItems,
-            lastSyncedAt: new Date().toISOString(),
-          });
-          updated.push(saved);
-        }
+      const res = await fetch(
+        `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=${encodeURIComponent(acc.externalId)}`,
+        { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+      );
+      const data = await res.json();
+      const item = data.items?.[0];
+      if (res.ok && item) {
+        const uploadsId = item.contentDetails?.relatedPlaylists?.uploads;
+        const recentItems = await fetchYouTubeRecentItems(acc.accessToken, uploadsId);
+        const saved = await store.upsertAccount({
+          ...acc,
+          displayName: item.snippet?.title || acc.displayName,
+          followerCount: Number(item.statistics?.subscriberCount || 0),
+          totalViews: Number(item.statistics?.viewCount || 0),
+          mediaCount: Number(item.statistics?.videoCount || 0),
+          recentItems,
+          lastSyncedAt: new Date().toISOString(),
+        });
+        updated.push(saved);
       }
     } catch (err) {
       errors.push(`${acc.handle}: ${err.message}`);
@@ -330,14 +280,16 @@ export async function refreshPublishedPostMetrics() {
 
   for (const post of posts) {
     for (const target of post.targets || []) {
-      if (target.status !== "published" || !target.remotePostId) continue;
+      if (target.status !== "published" || !target.remotePostId || target.platform !== "youtube") {
+        continue;
+      }
       const acc = await store.getAccountWithSecret(target.accountId);
       if (!acc) continue;
 
       if (acc.authMode === "sandbox") {
         await store.updateTargetState(post.id, target.id, {
           metrics: {
-            views: target.platform === "youtube" ? 1240 : 860,
+            views: 1240,
             likes: 94,
             comments: 12,
             updatedAt: new Date().toISOString(),
@@ -350,40 +302,22 @@ export async function refreshPublishedPostMetrics() {
       if (isTokenExpired(acc) || !acc.accessToken) continue;
 
       try {
-        if (acc.platform === "youtube") {
-          const res = await fetch(
-            `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(target.remotePostId)}`,
-            { headers: { Authorization: `Bearer ${acc.accessToken}` } }
-          );
-          const data = await res.json();
-          const st = data.items?.[0]?.statistics;
-          if (res.ok && st) {
-            await store.updateTargetState(post.id, target.id, {
-              metrics: {
-                views: Number(st.viewCount || 0),
-                likes: Number(st.likeCount || 0),
-                comments: Number(st.commentCount || 0),
-                updatedAt: new Date().toISOString(),
-              },
-            });
-            refreshedTargets++;
-          }
-        } else if (acc.platform === "instagram") {
-          const res = await fetch(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(target.remotePostId)}?fields=like_count,comments_count&access_token=${encodeURIComponent(acc.accessToken)}`
-          );
-          const data = await res.json();
-          if (res.ok && data.id) {
-            await store.updateTargetState(post.id, target.id, {
-              metrics: {
-                views: Number(target.metrics?.views || 0),
-                likes: Number(data.like_count || 0),
-                comments: Number(data.comments_count || 0),
-                updatedAt: new Date().toISOString(),
-              },
-            });
-            refreshedTargets++;
-          }
+        const res = await fetch(
+          `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(target.remotePostId)}`,
+          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+        );
+        const data = await res.json();
+        const st = data.items?.[0]?.statistics;
+        if (res.ok && st) {
+          await store.updateTargetState(post.id, target.id, {
+            metrics: {
+              views: Number(st.viewCount || 0),
+              likes: Number(st.likeCount || 0),
+              comments: Number(st.commentCount || 0),
+              updatedAt: new Date().toISOString(),
+            },
+          });
+          refreshedTargets++;
         }
       } catch {}
     }

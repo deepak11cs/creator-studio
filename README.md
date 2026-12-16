@@ -1,9 +1,9 @@
-# Creator Studio (Zero-Backend PWA + Play Store TWA)
+# Creator Studio (PWA + Play Store TWA)
 
-Installable, backendless web app for scheduling YouTube and Instagram content across unlimited connected accounts.
+Installable web app for scheduling YouTube videos & Shorts across unlimited connected channels with free channel and video analytics.
 
 ## Local Preview
-Serve `public/` with any static HTTP server (requires Node or Python):
+Serve `public/` with any static HTTP server:
 
 ```bash
 npx --yes serve public -l 8787

@@ -121,10 +121,9 @@ export function uid() {
 }
 
 export function normalizeAccountInput(input) {
-  const platform = input.platform === "instagram" ? "instagram" : "youtube";
-  const rawHandle = String(input.handle || "").trim();
-  if (!rawHandle) throw new Error("Account handle is required");
-  const handle = platform === "instagram" && !rawHandle.startsWith("@") ? `@${rawHandle}` : rawHandle;
+  const platform = "youtube";
+  const handle = String(input.handle || "").trim();
+  if (!handle) throw new Error("Channel handle is required");
   const authMode = input.authMode || (input.accessToken ? "token" : "sandbox");
   const now = new Date().toISOString();
   return {
@@ -471,14 +470,8 @@ export const store = {
     const rows = await reqPromise(tx.objectStore("settings").getAll());
     const out = {
       youtubeClientId: "",
-      instagramAppId: "",
-      cloudinaryCloudName: "",
-      cloudinaryUploadPreset: "",
       twaPackageName: "app.creatorstudio.twa",
       twaSha256Fingerprints: [],
-      adsenseClientId: "",
-      adsenseSlotId: "",
-      adsEnabled: true,
     };
     for (const r of rows) out[r.key] = r.value;
     return out;

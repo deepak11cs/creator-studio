@@ -99,7 +99,7 @@ export function renderHorizontalBarList(items = [], { emptyText = "No data yet" 
   return items
     .map((item) => {
       const pct = Math.max(4, Math.round((item.value / maxVal) * 100));
-      const color = item.platform === "instagram" ? "#ec4899" : "#ef4444";
+      const color = "#ef4444";
       return `
         <div class="hbar-item">
           <div class="hbar-head">

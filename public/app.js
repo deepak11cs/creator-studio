@@ -24,8 +24,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.14.0";
-const ENABLE_INSTAGRAM = true;
+const APP_VERSION = "0.15.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -37,7 +36,6 @@ const state = {
   postStatusFilter: "",
   queuePage: 1,
   metricsPage: 1,
-  accountPlatformFilter: "",
   accountSearch: "",
   targetSearch: "",
   selectedAccountIds: new Set(),
@@ -89,14 +87,11 @@ function updateComposeCounters() {
   $("title-counter").textContent = `${titleLen} / 100 YT`;
   $("title-counter").style.color = titleLen > 100 ? "var(--err)" : "";
 
-  $("caption-counter").textContent = ENABLE_INSTAGRAM
-    ? `${captionLen} / 2200 IG · 5000 YT`
-    : `${captionLen} / 5000 YT`;
-  $("caption-counter").style.color =
-    ENABLE_INSTAGRAM && captionLen > 2200 ? "var(--warn)" : captionLen > 5000 ? "var(--err)" : "";
+  $("caption-counter").textContent = `${captionLen} / 5000 YT`;
+  $("caption-counter").style.color = captionLen > 5000 ? "var(--err)" : "";
 
-  $("hashtag-counter").textContent = ENABLE_INSTAGRAM ? `${tags.length} / 30 IG tags` : `${tags.length} tags`;
-  $("hashtag-counter").style.color = ENABLE_INSTAGRAM && tags.length > 30 ? "var(--err)" : "";
+  $("hashtag-counter").textContent = `${tags.length} tags`;
+  $("hashtag-counter").style.color = "";
 }
 
 function clearMediaPreview() {
@@ -115,31 +110,27 @@ function showMediaPreview(fileOrBlob, label) {
   const url = URL.createObjectURL(fileOrBlob);
   state.previewObjectUrl = url;
   const box = $("media-preview");
-  const isVideo = (fileOrBlob.type || "").startsWith("video/");
   const mb = ((fileOrBlob.size || 0) / (1024 * 1024)).toFixed(2);
   box.innerHTML = `
-    ${isVideo ? `<video src="${url}" controls muted playsinline></video>` : `<img src="${url}" alt="Media preview" />`}
-    <span class="muted">${escapeHtml(label || "Attached media")} (${mb} MB)</span>
+    <video src="${url}" controls muted playsinline></video>
+    <span class="muted">${escapeHtml(label || "Attached video")} (${mb} MB)</span>
   `;
   box.classList.remove("hidden");
 }
 
 async function refreshAll() {
   const [rawAccounts, posts, templates] = await Promise.all([
-    store.listAccounts(),
+    store.listAccounts("youtube"),
     store.listPosts(),
     store.listTemplates(),
   ]);
-  const accounts = ENABLE_INSTAGRAM
-    ? rawAccounts
-    : rawAccounts.filter((a) => a.platform === "youtube");
-  state.accounts = accounts;
+  state.accounts = rawAccounts;
   state.posts = posts;
   state.templates = templates;
 
   if (
     state.activeAccountId !== "all" &&
-    !accounts.some((a) => a.id === state.activeAccountId)
+    !state.accounts.some((a) => a.id === state.activeAccountId)
   ) {
     state.activeAccountId = "all";
   }
@@ -159,10 +150,9 @@ function renderActiveAccountSelect() {
   const sel = $("active-account-select");
   if (!sel) return;
   const opts = [
-    `<option value="all">All Accounts (${state.accounts.length})</option>`,
+    `<option value="all">All Channels (${state.accounts.length})</option>`,
     ...state.accounts.map(
-      (a) =>
-        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.platform.toUpperCase())} · ${escapeHtml(a.displayName)} (${escapeHtml(a.handle)})</option>`
+      (a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.displayName)} (${escapeHtml(a.handle)})</option>`
     ),
   ];
   sel.innerHTML = opts.join("");
@@ -176,8 +166,6 @@ function renderOverviewStats() {
       : state.accounts.filter((a) => a.id === state.activeAccountId);
   const scopedPosts = filterPostsByAccount(state.posts, state.activeAccountId);
 
-  const ytCount = scopedAccounts.filter((a) => a.platform === "youtube").length;
-  const igCount = scopedAccounts.filter((a) => a.platform === "instagram").length;
   let scheduled = 0;
   let published = 0;
   let failed = 0;
@@ -192,10 +180,8 @@ function renderOverviewStats() {
   $("stat-accounts").textContent = scopedAccounts.length;
   $("stat-accounts-split").textContent =
     state.activeAccountId === "all"
-      ? ENABLE_INSTAGRAM
-        ? `${ytCount} YT · ${igCount} IG (Unlimited)`
-        : `${ytCount} YouTube channel${ytCount === 1 ? "" : "s"} (Unlimited)`
-      : scopedAccounts[0]?.handle || "Selected account";
+      ? `${scopedAccounts.length} YouTube channel${scopedAccounts.length === 1 ? "" : "s"} (Unlimited)`
+      : scopedAccounts[0]?.handle || "Selected channel";
   $("stat-scheduled").textContent = scheduled;
   $("stat-published").textContent = published;
   $("stat-failed").textContent = failed;
@@ -215,7 +201,7 @@ function renderGlobalPermissionAlert() {
   banner.classList.remove("hidden");
   banner.innerHTML = `
     <div>
-      <strong>⚠️ Missing permissions on ${partialAccounts.length} account(s):</strong>
+      <strong>⚠️ Missing permissions on ${partialAccounts.length} channel(s):</strong>
       <span>${escapeHtml(summary)}</span>
     </div>
     <button class="btn btn-secondary btn-xs" id="goto-fix-perms-btn" type="button">Review in Accounts</button>
@@ -226,7 +212,8 @@ function renderGlobalPermissionAlert() {
 function renderTemplatesSelect() {
   const sel = $("template-select");
   const current = sel.value;
-  sel.innerHTML = `<option value="">Insert saved caption/hashtag template...</option>` +
+  sel.innerHTML =
+    `<option value="">Insert saved description/tag template...</option>` +
     state.templates
       .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`)
       .join("");
@@ -239,9 +226,6 @@ async function loadSettingsAndReadiness() {
   state.settings = settings;
 
   $("set-yt-id").value = settings.youtubeClientId || "";
-  $("set-ig-id").value = settings.instagramAppId || "";
-  $("set-cld-name").value = settings.cloudinaryCloudName || "";
-  $("set-cld-preset").value = settings.cloudinaryUploadPreset || "";
   $("set-twa-pkg").value = settings.twaPackageName || "app.creatorstudio.twa";
   $("set-twa-fps").value = (settings.twaSha256Fingerprints || []).join(", ");
 
@@ -277,7 +261,6 @@ async function loadSettingsAndReadiness() {
       <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
       <li>${assetlinksLive && hasFps ? "✅" : "⚠️"} Asset Links: <a href="./.well-known/assetlinks.json" target="_blank">.well-known/assetlinks.json</a> ${hasFps ? "" : "(for Play Store fullscreen, also host at domain root /.well-known/assetlinks.json)"}</li>
       <li>${getEffectiveClientId("youtube", settings) ? "✅" : "ℹ️"} YouTube OAuth: ${getEffectiveClientId("youtube", settings) ? "Configured" : "Add Client ID below or on Connect"}</li>
-      ${ENABLE_INSTAGRAM ? `<li>${getEffectiveClientId("instagram", settings) ? "✅" : "ℹ️"} Instagram OAuth: ${getEffectiveClientId("instagram", settings) ? "Configured" : "Add Meta App ID below or on Connect"}</li>` : ""}
     </ul>
   `;
 
@@ -302,7 +285,7 @@ function renderQueue() {
   const items = scoped.filter((p) => !filter || p.targets.some((t) => t.status === filter));
 
   if (!items.length) {
-    root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Create</strong> to schedule on YouTube &amp; Instagram.</div>`;
+    root.innerHTML = `<div class="panel-card muted">No scheduled videos yet. Open <strong>Create</strong> to schedule on YouTube.</div>`;
     return;
   }
 
@@ -315,14 +298,13 @@ function renderQueue() {
         const when = new Date(p.scheduledAt).toLocaleString();
         const targetBadges = p.targets
           .map((t) => {
-            const platClass = t.platform === "youtube" ? "pill-yt" : "pill-ig";
             const statClass =
               t.status === "published" ? "pill-ok" : t.status === "failed" ? "pill-err" : "pill-warn";
             const link = t.remoteUrl
               ? ` · <a href="${escapeHtml(t.remoteUrl)}" target="_blank">View</a>`
               : "";
             const err = t.errorMessage ? ` title="${escapeHtml(t.errorMessage)}"` : "";
-            return `<span class="pill ${platClass}"${err}>${escapeHtml(t.platform.toUpperCase())} ${escapeHtml(t.accountHandle)} · <strong class="${statClass}">${escapeHtml(t.status)}</strong>${link}</span>`;
+            return `<span class="pill pill-yt"${err}>YT ${escapeHtml(t.accountHandle)} · <strong class="${statClass}">${escapeHtml(t.status)}</strong>${link}</span>`;
           })
           .join("");
 
@@ -380,7 +362,7 @@ function renderCalendar() {
               minute: "2-digit",
             });
             return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
-              <div><strong>${escapeHtml(time)}</strong> · ${escapeHtml(p.title)} <span class="muted">(${p.targets.length} account${p.targets.length === 1 ? "" : "s"})</span></div>
+              <div><strong>${escapeHtml(time)}</strong> · ${escapeHtml(p.title)} <span class="muted">(${p.targets.length} channel${p.targets.length === 1 ? "" : "s"})</span></div>
               <span class="pill">${escapeHtml(p.contentKind)}</span>
             </div>`;
           })
@@ -400,87 +382,80 @@ function renderMetrics() {
 
   $("metrics-scope-label").textContent = activeAccount
     ? `Viewing: ${activeAccount.displayName} (${activeAccount.handle})`
-    : `Showing all ${state.accounts.length} connected account(s)`;
+    : `Showing all ${state.accounts.length} connected channel(s)`;
 
   const agg = aggregateAudienceMetrics(state.accounts, state.posts, accountId);
   $("metrics-summary-cards").innerHTML = `
     <div class="stat-card">
-      <span class="stat-label">Audience</span>
+      <span class="stat-label">Subscribers</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.totalAudience))}</strong>
-      <span class="stat-sub">${escapeHtml(formatCompactNumber(agg.youtubeSubscribers))} YT · ${escapeHtml(formatCompactNumber(agg.instagramFollowers))} IG</span>
+      <span class="stat-sub">${scopedAccounts.length} YouTube channel(s)</span>
     </div>
     <div class="stat-card">
       <span class="stat-label">Total Channel Views</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.youtubeViews))}</strong>
-      <span class="stat-sub">${agg.youtubeVideos} YouTube · ${agg.instagramPosts} IG</span>
+      <span class="stat-sub">${agg.youtubeVideos} total videos</span>
     </div>
     <div class="stat-card">
       <span class="stat-label">Engagement Rate</span>
       <strong class="stat-value accent-ok">${agg.engagementRate}%</strong>
-      <span class="stat-sub">Likes + comments vs reach</span>
+      <span class="stat-sub">Likes + comments vs views</span>
     </div>
     <div class="stat-card">
       <span class="stat-label">Avg Views / Video</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.avgViewsPerItem))}</strong>
-      <span class="stat-sub">Across ${agg.recentItemCount} recent item(s)</span>
+      <span class="stat-sub">Across ${agg.recentItemCount} recent video(s)</span>
     </div>
     <div class="stat-card">
       <span class="stat-label">Tracked Likes</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.trackedLikes))}</strong>
-      <span class="stat-sub">Recent + published content</span>
+      <span class="stat-sub">Recent + scheduled videos</span>
     </div>
     <div class="stat-card">
       <span class="stat-label">Tracked Comments</span>
       <strong class="stat-value">${escapeHtml(formatCompactNumber(agg.trackedComments))}</strong>
-      <span class="stat-sub">Recent + published content</span>
+      <span class="stat-sub">Recent + scheduled videos</span>
     </div>
   `;
 
-  // Audience horizontal bar chart
   const audienceItems = scopedAccounts
     .map((a) => ({
       label: `${a.displayName} (${a.handle})`,
       value: Number(a.followerCount || 0),
-      platform: a.platform,
-      valueText: `${formatCompactNumber(a.followerCount)} ${a.platform === "youtube" ? "subs" : "followers"}`,
+      platform: "youtube",
+      valueText: `${formatCompactNumber(a.followerCount)} subs`,
     }))
     .sort((a, b) => b.value - a.value)
     .slice(0, 6);
   $("chart-audience").innerHTML = renderHorizontalBarList(audienceItems, {
-    emptyText: "Connect an account and tap Sync Live Metrics.",
+    emptyText: "Connect a YouTube channel and tap Sync Live Metrics.",
   });
 
-  // Delivery breakdown donut
   $("chart-delivery").innerHTML = renderDonutStatusChart({
     scheduled: agg.scheduledCount,
     published: agg.publishedCount,
     failed: agg.failedCount,
   });
 
-  // 7-day publishing cadence bar chart
   const cadence = buildSevenDayCadence(state.posts, accountId);
   $("chart-cadence").innerHTML = renderCadenceBarChart(cadence);
 
-  // Top performing content bars
   const topContent = buildTopContentSeries(state.accounts, state.posts, accountId).map((item) => ({
     label: item.label,
     value: item.views > 0 ? item.views : item.engagement,
-    platform: item.platform,
+    platform: "youtube",
     valueText: `${formatCompactNumber(item.views)} views · ${formatCompactNumber(item.likes)} likes`,
   }));
   $("chart-top-content").innerHTML = renderHorizontalBarList(topContent, {
-    emptyText: "Sync Live Metrics or publish posts to rank content.",
+    emptyText: "Sync Live Metrics or publish videos to rank content.",
   });
 
   const accRoot = $("metrics-accounts-list");
   if (!scopedAccounts.length) {
-    accRoot.innerHTML = `<div class="panel-card muted">Connect YouTube or Instagram accounts to view free channel &amp; profile metrics.</div>`;
+    accRoot.innerHTML = `<div class="panel-card muted">Connect YouTube channels to view free channel &amp; video metrics.</div>`;
   } else {
     accRoot.innerHTML = scopedAccounts
       .map((a) => {
-        const audienceLabel = a.platform === "youtube" ? "subscribers" : "followers";
-        const viewsLine =
-          a.platform === "youtube" ? ` · ${formatCompactNumber(a.totalViews)} views` : "";
         const synced = a.lastSyncedAt
           ? `Synced ${new Date(a.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
           : "Not synced yet";
@@ -490,12 +465,13 @@ function renderMetrics() {
               <div>
                 <strong>${escapeHtml(a.displayName)}</strong> <span class="muted">${escapeHtml(a.handle)}</span>
                 <div class="muted" style="margin-top:4px">
-                  <strong>${escapeHtml(formatCompactNumber(a.followerCount))}</strong> ${audienceLabel} ·
-                  <strong>${escapeHtml(formatCompactNumber(a.mediaCount))}</strong> ${a.platform === "youtube" ? "videos" : "posts"}${escapeHtml(viewsLine)}
+                  <strong>${escapeHtml(formatCompactNumber(a.followerCount))}</strong> subscribers ·
+                  <strong>${escapeHtml(formatCompactNumber(a.mediaCount))}</strong> videos ·
+                  <strong>${escapeHtml(formatCompactNumber(a.totalViews))}</strong> views
                 </div>
               </div>
               <div class="badges">
-                <span class="pill ${a.platform === "youtube" ? "pill-yt" : "pill-ig"}">${escapeHtml(a.platform.toUpperCase())}</span>
+                <span class="pill pill-yt">YOUTUBE</span>
                 <span class="muted" style="font-size:0.76rem">${escapeHtml(synced)}</span>
               </div>
             </div>
@@ -511,7 +487,7 @@ function renderMetrics() {
     for (const item of a.recentItems || []) {
       contentRows.push({
         title: item.title,
-        subtitle: `${a.platform.toUpperCase()} ${a.handle}`,
+        subtitle: `YOUTUBE ${a.handle}`,
         views: item.views || 0,
         likes: item.likes || 0,
         comments: item.comments || 0,
@@ -525,7 +501,7 @@ function renderMetrics() {
         const m = t.metrics || {};
         contentRows.push({
           title: p.title,
-          subtitle: `${t.platform.toUpperCase()} ${t.accountHandle} (Scheduled)`,
+          subtitle: `YOUTUBE ${t.accountHandle} (Scheduled)`,
           views: m.views || 0,
           likes: m.likes || 0,
           comments: m.comments || 0,
@@ -536,7 +512,7 @@ function renderMetrics() {
   }
 
   if (!contentRows.length) {
-    postRoot.innerHTML = `<div class="panel-card muted">No recent or published content yet. Tap <strong>Sync Live Metrics</strong> to fetch your latest videos/posts.</div>`;
+    postRoot.innerHTML = `<div class="panel-card muted">No recent or published videos yet. Tap <strong>Sync Live Metrics</strong> to fetch your latest uploads.</div>`;
   } else {
     const pagedRows = paginateList(contentRows, state.metricsPage, PAGE_SIZE);
     state.metricsPage = pagedRows.page;
@@ -565,16 +541,12 @@ function renderMetrics() {
 function renderAccounts() {
   const root = $("accounts-list");
   const q = state.accountSearch.toLowerCase();
-  const list = state.accounts.filter((a) => {
-    if (state.accountPlatformFilter && a.platform !== state.accountPlatformFilter) return false;
-    if (q && !a.handle.toLowerCase().includes(q) && !a.displayName.toLowerCase().includes(q)) {
-      return false;
-    }
-    return true;
-  });
+  const list = state.accounts.filter(
+    (a) => !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q)
+  );
 
   if (!list.length) {
-    root.innerHTML = `<div class="panel-card muted">No matching accounts. Tap Connect YouTube or Connect Instagram above.</div>`;
+    root.innerHTML = `<div class="panel-card muted">No matching channels. Tap Sign in with Google (YouTube) above.</div>`;
     return;
   }
 
@@ -597,7 +569,7 @@ function renderAccounts() {
           <div>
             <strong>${escapeHtml(a.displayName)}</strong> <span class="muted">${escapeHtml(a.handle)}</span>
             <div class="badges" style="margin-top:6px">
-              <span class="pill ${a.platform === "youtube" ? "pill-yt" : "pill-ig"}">${escapeHtml(a.platform.toUpperCase())}</span>
+              <span class="pill pill-yt">YOUTUBE</span>
               <span class="pill">${escapeHtml(a.authMode)}</span>
               <span class="pill ${a.active ? "pill-ok" : "pill-warn"}">${a.active ? "Active" : "Paused"}</span>
               ${a.hasToken ? `<span class="pill pill-ok">Encrypted</span>` : ""}
@@ -607,8 +579,8 @@ function renderAccounts() {
             ${missingLine}
           </div>
           <div class="badges">
-            ${missing.length ? `<button class="btn btn-primary btn-xs" data-fix-perm-platform="${escapeHtml(a.platform)}" type="button">Fix Permissions</button>` : ""}
-            ${expired ? `<button class="btn btn-primary btn-xs" data-reconnect-platform="${escapeHtml(a.platform)}" type="button">Reconnect</button>` : ""}
+            ${missing.length ? `<button class="btn btn-primary btn-xs" data-fix-perm="youtube" type="button">Fix Permissions</button>` : ""}
+            ${expired ? `<button class="btn btn-primary btn-xs" data-reconnect="youtube" type="button">Reconnect</button>` : ""}
             <button class="btn btn-secondary btn-xs" data-toggle-acc="${escapeHtml(a.id)}" data-next-active="${!a.active}" type="button">${a.active ? "Pause" : "Resume"}</button>
             <button class="btn btn-danger btn-xs" data-delete-acc="${escapeHtml(a.id)}" type="button">Disconnect</button>
           </div>
@@ -627,7 +599,7 @@ function renderTargetPicker() {
   );
 
   if (!visible.length) {
-    root.innerHTML = `<div class="muted">Connect at least one YouTube or Instagram account in the Accounts tab first.</div>`;
+    root.innerHTML = `<div class="muted">Connect at least one YouTube channel in the Accounts tab first.</div>`;
     updateComposePermissionWarning();
     return;
   }
@@ -641,7 +613,7 @@ function renderTargetPicker() {
         <input type="checkbox" value="${escapeHtml(a.id)}" ${checked ? "checked" : ""} />
         <div>
           <div style="font-weight:600;font-size:0.88rem">${escapeHtml(a.displayName)}</div>
-          <div class="muted" style="font-size:0.76rem">${escapeHtml(a.platform.toUpperCase())} · ${escapeHtml(a.handle)}${missingCount ? ` · <span style="color:#fda4af">⚠️ Missing ${missingCount} permission(s)</span>` : ""}</div>
+          <div class="muted" style="font-size:0.76rem">YOUTUBE · ${escapeHtml(a.handle)}${missingCount ? ` · <span style="color:#fda4af">⚠️ Missing ${missingCount} permission(s)</span>` : ""}</div>
         </div>
       </label>
     `;
@@ -663,28 +635,27 @@ function updateComposePermissionWarning() {
   const details = selectedWithMissing
     .map((a) => `${a.handle} (${a.missingPermissions.map((m) => m.label).join(", ")})`)
     .join("; ");
-  const firstPlat = selectedWithMissing[0].platform;
   box.classList.remove("hidden");
   box.innerHTML = `
     <div>
-      <strong>⚠️ Missing permissions on selected target(s):</strong>
+      <strong>⚠️ Missing permissions on selected channel(s):</strong>
       <span>${escapeHtml(details)}</span>
     </div>
     <button class="btn btn-primary btn-xs" id="compose-fix-perm-btn" type="button">Grant Permissions</button>
   `;
-  $("compose-fix-perm-btn")?.addEventListener("click", () => startOAuth(firstPlat, { rerequest: true }));
+  $("compose-fix-perm-btn")?.addEventListener("click", startYouTubeOAuth);
 }
 
 async function loadPostIntoCompose(postId, asDuplicate = false) {
   const post = state.posts.find((p) => p.id === postId);
   if (!post) return;
   $("edit-post-id").value = asDuplicate ? "" : post.id;
-  $("compose-heading").textContent = asDuplicate ? "Duplicate & Schedule Post" : "Edit Scheduled Post";
+  $("compose-heading").textContent = asDuplicate ? "Duplicate & Schedule Video" : "Edit Scheduled Video";
   $("compose-reset-btn").classList.remove("hidden");
-  $("save-schedule-btn").textContent = asDuplicate ? "Schedule Post" : "Save Changes";
+  $("save-schedule-btn").textContent = asDuplicate ? "Schedule Video" : "Save Changes";
   $("post-title").value = asDuplicate ? `${post.title} (Copy)` : post.title;
   $("post-caption").value = post.caption;
-  $("post-kind").value = post.contentKind;
+  $("post-kind").value = post.contentKind === "short" ? "short" : "video";
   $("post-visibility").value = post.visibility;
   $("post-tags").value = (post.tags || []).join(", ");
   $("post-media-asset-id").value = post.mediaAssetId || "";
@@ -707,14 +678,9 @@ function resetComposeForm() {
   $("post-media-asset-id").value = "";
   $("upload-status").textContent = "";
   clearMediaPreview();
-  $("compose-heading").textContent = "Schedule New Content";
+  $("compose-heading").textContent = "Schedule YouTube Video";
   $("compose-reset-btn").classList.add("hidden");
-  $("save-schedule-btn").textContent = "Schedule Post";
-  try {
-    const savedActive = localStorage.getItem("cs_active_account");
-    if (savedActive) state.activeAccountId = savedActive;
-  } catch {}
-
+  $("save-schedule-btn").textContent = "Schedule Video";
   $("post-scheduled-at").value = toLocalInputValue();
   state.selectedAccountIds.clear();
   updateComposeCounters();
@@ -769,7 +735,7 @@ async function submitPost(publishImmediately) {
   const editId = $("edit-post-id").value;
   const accountIds = [...state.selectedAccountIds];
   if (!accountIds.length) {
-    showToast("Select at least one connected account", true);
+    showToast("Select at least one connected channel", true);
     return;
   }
   const rawDt = $("post-scheduled-at").value;
@@ -794,10 +760,10 @@ async function submitPost(publishImmediately) {
   let post;
   if (editId) {
     post = await store.updatePost(editId, payload);
-    showToast("Scheduled post updated");
+    showToast("Scheduled video updated");
   } else {
     post = await store.createPost(payload);
-    showToast(publishImmediately ? "Publishing to selected accounts..." : "Content scheduled");
+    showToast(publishImmediately ? "Publishing to selected channels..." : "Video scheduled");
   }
 
   const useNativeYt = $("yt-native-schedule").checked && !publishImmediately;
@@ -819,33 +785,15 @@ async function submitPost(publishImmediately) {
   switchTab("queue");
 }
 
-let pendingOAuthModalContext = { platform: "youtube", opts: {} };
-
-function openOAuthSetupModal(platform, opts = {}) {
-  pendingOAuthModalContext = { platform, opts };
+function openOAuthSetupModal() {
   const dlg = $("oauth-setup-dialog");
   const appBase = new URL(".", location.href).href.replace(/\/$/, "");
-  const isYt = platform === "youtube";
-
-  $("oauth-modal-title").textContent = isYt ? "Connect YouTube in Browser" : "Connect Instagram in Browser";
-  $("oauth-modal-desc").textContent = isYt
-    ? "Google requires a Web OAuth Client ID to open YouTube sign-in. Paste it once below to jump straight to Google authorization:"
-    : "Meta requires a Facebook/Instagram App ID to open Instagram sign-in. Paste it once below to jump straight to Meta authorization:";
   $("oauth-modal-origin").textContent = location.origin;
   $("oauth-modal-redirect").textContent = `${appBase}/oauth-callback.html`;
-  $("oauth-console-link").href = isYt
-    ? "https://console.cloud.google.com/apis/credentials"
-    : "https://developers.facebook.com/apps/";
-  $("oauth-console-link").textContent = isYt ? "Open Google Cloud Console" : "Open Meta Developers";
-  $("oauth-modal-label").textContent = isYt ? "Google OAuth Client ID *" : "Meta / Instagram App ID *";
-  $("oauth-modal-client-id").placeholder = isYt ? "xxx.apps.googleusercontent.com" : "Meta App ID";
-  $("oauth-modal-client-id").value = getEffectiveClientId(platform, state.settings || {});
+  $("oauth-modal-client-id").value = getEffectiveClientId("youtube", state.settings || {});
 
-  if (typeof dlg.showModal === "function") {
-    dlg.showModal();
-  } else {
-    dlg.setAttribute("open", "open");
-  }
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "open");
   setTimeout(() => $("oauth-modal-client-id")?.focus(), 50);
 }
 
@@ -855,18 +803,14 @@ function closeOAuthSetupModal() {
   else dlg.removeAttribute("open");
 }
 
-function startOAuth(platform, opts = {}) {
-  if (platform === "instagram" && !ENABLE_INSTAGRAM) {
-    showToast("Instagram is currently disabled", true);
-    return;
-  }
+function startYouTubeOAuth() {
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
-    const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase, opts);
+    const url = buildOAuthPopupUrl("youtube", state.settings || {}, appBase);
     window.location.assign(url);
   } catch (err) {
     if (err instanceof MissingClientIdError) {
-      openOAuthSetupModal(platform, opts);
+      openOAuthSetupModal();
       return;
     }
     showToast(err.message, true);
@@ -878,23 +822,16 @@ async function handleOAuthPayload(payload) {
     showToast(payload.errorDescription || payload.error, true);
     return;
   }
-  if (!payload.accessToken && payload.code) {
-    showToast(
-      "Meta returned an authorization code instead of a browser token. In Meta > Facebook Login for Business > Configurations, set Access Token to User access token and enable Client & Web OAuth login.",
-      true
-    );
-    return;
-  }
   try {
     const { accounts: linked, permissionReport } = await completeBrowserOAuth(payload);
     if (permissionReport?.missing?.length) {
       const missingText = permissionReport.missing.map((m) => m.label).join(", ");
       showToast(
-        `Connected ${linked.length} ${payload.platform} account(s), but missing permissions: ${missingText}`,
+        `Connected ${linked.length} YouTube channel(s), but missing permissions: ${missingText}`,
         true
       );
     } else {
-      showToast(`Connected ${linked.length} ${payload.platform} account(s) with all required permissions`);
+      showToast(`Connected ${linked.length} YouTube channel(s) with all required permissions`);
     }
     await refreshAll();
   } catch (err) {
@@ -958,7 +895,7 @@ function wireEvents() {
   });
 
   $("export-csv-btn").addEventListener("click", () => {
-    if (!state.posts.length) return showToast("No scheduled posts to export", true);
+    if (!state.posts.length) return showToast("No scheduled videos to export", true);
     downloadTextFile("creator-studio-schedule.csv", postsToCsv(state.posts), "text/csv;charset=utf-8");
     showToast("Schedule exported as CSV");
   });
@@ -974,9 +911,9 @@ function wireEvents() {
       ]);
       await refreshAll();
       if (accRes.errors.length) {
-        showToast(`Synced ${accRes.updated.length} account(s); ${accRes.errors[0]}`, true);
+        showToast(`Synced ${accRes.updated.length} channel(s); ${accRes.errors[0]}`, true);
       } else {
-        showToast(`Synced ${accRes.updated.length} account(s) & ${postCount} published post(s)`);
+        showToast(`Synced ${accRes.updated.length} channel(s) & ${postCount} published video(s)`);
       }
     } catch (err) {
       showToast(err.message, true);
@@ -984,15 +921,6 @@ function wireEvents() {
       btn.disabled = false;
       btn.textContent = "Sync Live Metrics";
     }
-  });
-
-  document.querySelectorAll("[data-acc-platform]").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      document.querySelectorAll("[data-acc-platform]").forEach((c) => c.classList.remove("active"));
-      chip.classList.add("active");
-      state.accountPlatformFilter = chip.dataset.accPlatform;
-      renderAccounts();
-    });
   });
 
   $("accounts-search").addEventListener("input", (e) => {
@@ -1014,14 +942,6 @@ function wireEvents() {
 
   $("sel-all-accounts").addEventListener("click", () => {
     state.accounts.forEach((a) => state.selectedAccountIds.add(a.id));
-    renderTargetPicker();
-  });
-  $("sel-yt-accounts").addEventListener("click", () => {
-    state.accounts.filter((a) => a.platform === "youtube").forEach((a) => state.selectedAccountIds.add(a.id));
-    renderTargetPicker();
-  });
-  $("sel-ig-accounts").addEventListener("click", () => {
-    state.accounts.filter((a) => a.platform === "instagram").forEach((a) => state.selectedAccountIds.add(a.id));
     renderTargetPicker();
   });
   $("sel-none-accounts").addEventListener("click", () => {
@@ -1056,9 +976,9 @@ function wireEvents() {
     const caption = $("post-caption").value;
     const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
     if (!caption.trim() && !tags.length) {
-      return showToast("Write a caption or tags before saving a template", true);
+      return showToast("Write a description or tags before saving a template", true);
     }
-    const name = prompt("Template name (e.g. YouTube Tech Footer or Reels Tags):");
+    const name = prompt("Template name (e.g. YouTube Tech Footer or Shorts Tags):");
     if (!name || !name.trim()) return;
     await store.saveTemplate({ name: name.trim(), caption, tags });
     await refreshAll();
@@ -1101,7 +1021,7 @@ function wireEvents() {
       $("post-media-asset-id").value = saved.id;
       $("upload-status").textContent = `Attached: ${saved.filename}`;
       showMediaPreview(file, saved.filename);
-      showToast("Media attached locally");
+      showToast("Video attached locally");
     } catch (err) {
       $("upload-status").textContent = "";
       showToast(err.message, true);
@@ -1144,7 +1064,7 @@ function wireEvents() {
         await loadPostIntoCompose(editId, false);
       } else if (delId) {
         await store.deletePost(delId);
-        showToast("Deleted scheduled post");
+        showToast("Deleted scheduled video");
         await refreshAll();
       }
     } catch (err) {
@@ -1155,13 +1075,11 @@ function wireEvents() {
   $("accounts-list").addEventListener("click", async (e) => {
     const toggleId = e.target.dataset.toggleAcc;
     const delId = e.target.dataset.deleteAcc;
-    const reconnectPlat = e.target.dataset.reconnectPlatform;
-    const fixPermPlat = e.target.dataset.fixPermPlatform;
+    const reconnect = e.target.dataset.reconnect;
+    const fixPerm = e.target.dataset.fixPerm;
     try {
-      if (fixPermPlat) {
-        startOAuth(fixPermPlat, { rerequest: true });
-      } else if (reconnectPlat) {
-        startOAuth(reconnectPlat);
+      if (fixPerm || reconnect) {
+        startYouTubeOAuth();
       } else if (toggleId) {
         const active = e.target.dataset.nextActive === "true";
         await store.setAccountActive(toggleId, active);
@@ -1169,7 +1087,7 @@ function wireEvents() {
       } else if (delId) {
         await store.deleteAccount(delId);
         state.selectedAccountIds.delete(delId);
-        showToast("Account disconnected");
+        showToast("Channel disconnected");
         await refreshAll();
       }
     } catch (err) {
@@ -1182,22 +1100,21 @@ function wireEvents() {
     try {
       const token = $("acc-token").value.trim();
       await store.upsertAccount({
-        platform: $("acc-platform").value,
+        platform: "youtube",
         handle: $("acc-handle").value.trim(),
         displayName: $("acc-display").value.trim() || null,
         accessToken: token,
         authMode: token ? "token" : "sandbox",
       });
       $("manual-account-form").reset();
-      showToast("Account connected");
+      showToast("Channel connected");
       await refreshAll();
     } catch (err) {
       showToast(err.message, true);
     }
   });
 
-  $("oauth-yt-btn").addEventListener("click", () => startOAuth("youtube"));
-  $("oauth-ig-btn").addEventListener("click", () => startOAuth("instagram"));
+  $("oauth-yt-btn").addEventListener("click", startYouTubeOAuth);
 
   $("oauth-modal-close").addEventListener("click", closeOAuthSetupModal);
   $("oauth-copy-redirect").addEventListener("click", async () => {
@@ -1213,13 +1130,10 @@ function wireEvents() {
     e.preventDefault();
     const val = $("oauth-modal-client-id").value.trim();
     if (!val) return;
-    const { platform, opts } = pendingOAuthModalContext;
-    const patch = platform === "youtube" ? { youtubeClientId: val } : { instagramAppId: val };
-    state.settings = await store.saveSettings(patch);
+    state.settings = await store.saveSettings({ youtubeClientId: val });
     $("set-yt-id").value = state.settings.youtubeClientId || "";
-    $("set-ig-id").value = state.settings.instagramAppId || "";
     closeOAuthSetupModal();
-    startOAuth(platform, opts);
+    startYouTubeOAuth();
   });
 
   $("settings-form").addEventListener("submit", async (e) => {
@@ -1231,9 +1145,6 @@ function wireEvents() {
         .filter(Boolean);
       await store.saveSettings({
         youtubeClientId: $("set-yt-id").value.trim(),
-        instagramAppId: $("set-ig-id").value.trim(),
-        cloudinaryCloudName: $("set-cld-name").value.trim(),
-        cloudinaryUploadPreset: $("set-cld-preset").value.trim(),
         twaPackageName: $("set-twa-pkg").value.trim() || "app.creatorstudio.twa",
         twaSha256Fingerprints: fps,
       });
@@ -1314,7 +1225,7 @@ function wireEvents() {
         } catch {}
       }
       await Promise.all([refreshAll(), loadSettingsAndReadiness()]);
-      showToast("Backup imported (reconnect OAuth accounts if needed)");
+      showToast("Backup imported (reconnect OAuth channels if needed)");
     } catch (err) {
       showToast(`Invalid backup file: ${err.message}`, true);
     } finally {
@@ -1393,7 +1304,7 @@ function promptAppUpdate(worker) {
     return;
   }
   $("update-btn").classList.remove("hidden");
-  showToast("New app update ready — tap Update App");
+  showToast("New app update ready — tap Update");
 }
 
 async function checkRemoteVersionAndUpdate(manual = false) {
@@ -1419,7 +1330,7 @@ async function checkRemoteVersionAndUpdate(manual = false) {
       return true;
     }
     $("update-btn").classList.remove("hidden");
-    showToast(`Update v${data.version} available — tap Update App`);
+    showToast(`Update v${data.version} available — tap Update`);
     return true;
   } catch (err) {
     if (manual) throw err;
@@ -1435,7 +1346,7 @@ function registerUpdatableServiceWorker() {
     if (reloading) return;
     if (state.schedulerBusy || hasUnsavedComposeDraft()) {
       $("update-btn").classList.remove("hidden");
-      showToast("Update ready — tap Update App when finished");
+      showToast("Update ready — tap Update when finished");
       return;
     }
     reloading = true;

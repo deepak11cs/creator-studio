@@ -14,7 +14,6 @@ import {
   buildOAuthPopupUrl,
   evaluatePermissions,
   isTokenExpired,
-  MissingClientIdError,
 } from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
 import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
@@ -34,37 +33,37 @@ import {
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
 
-test("supports unlimited YouTube and Instagram account normalization", () => {
-  const accounts = [];
+test("supports unlimited YouTube channel normalization", () => {
+  const channels = [];
   for (let i = 0; i < 30; i++) {
-    accounts.push(
+    channels.push(
       normalizeAccountInput({
-        platform: i % 2 === 0 ? "youtube" : "instagram",
+        platform: "youtube",
         handle: `creator_${i}`,
       })
     );
   }
-  assert.equal(accounts.length, 30);
-  assert.equal(accounts[1].handle, "@creator_1");
-  assert.equal(accounts[0].handle, "creator_0");
-  assert.equal(accounts[0].authMode, "sandbox");
+  assert.equal(channels.length, 30);
+  assert.equal(channels[0].platform, "youtube");
+  assert.equal(channels[0].handle, "creator_0");
+  assert.equal(channels[0].authMode, "sandbox");
 });
 
-test("builds multi-account scheduled post targeting all selected accounts", () => {
+test("builds multi-channel scheduled post targeting all selected YouTube channels", () => {
   const accounts = [
-    normalizeAccountInput({ id: "acc-yt", platform: "youtube", handle: "yt_main" }),
-    normalizeAccountInput({ id: "acc-ig1", platform: "instagram", handle: "ig_brand" }),
-    normalizeAccountInput({ id: "acc-ig2", platform: "instagram", handle: "ig_clips" }),
+    normalizeAccountInput({ id: "acc-yt1", handle: "yt_main" }),
+    normalizeAccountInput({ id: "acc-yt2", handle: "yt_shorts" }),
+    normalizeAccountInput({ id: "acc-yt3", handle: "yt_clips" }),
   ];
 
   const post = buildScheduledPostRecord(
     {
-      title: "Multi-Account Launch",
-      caption: "Live now",
+      title: "Multi-Channel Launch",
+      caption: "Watch now",
       tags: ["launch", "#creators"],
-      contentKind: "reel",
+      contentKind: "short",
       scheduledAt: "2030-05-01T10:00:00.000Z",
-      accountIds: ["acc-yt", "acc-ig1", "acc-ig2"],
+      accountIds: ["acc-yt1", "acc-yt2", "acc-yt3"],
     },
     accounts
   );
@@ -72,7 +71,7 @@ test("builds multi-account scheduled post targeting all selected accounts", () =
   assert.equal(post.targets.length, 3);
   assert.deepEqual(
     post.targets.map((t) => t.accountHandle),
-    ["yt_main", "@ig_brand", "@ig_clips"]
+    ["yt_main", "yt_shorts", "yt_clips"]
   );
   assert.ok(post.targets.every((t) => t.status === "scheduled"));
 });
@@ -95,7 +94,7 @@ test("builds YouTube native publishAt metadata for future scheduled uploads", ()
   assert.equal(buildHashtagCaption("Hello", ["one", "#two"]), "Hello\n\n#one #two");
 });
 
-test("builds Google and Meta multi-account OAuth URLs without client_secret", () => {
+test("builds Google OAuth URL for YouTube without client_secret", () => {
   const mem = new Map();
   globalThis.sessionStorage = {
     setItem: (k, v) => mem.set(k, v),
@@ -108,9 +107,13 @@ test("builds Google and Meta multi-account OAuth URLs without client_secret", ()
   assert.match(ytUrl, /prompt=consent\+select_account/);
   assert.match(ytUrl, /response_type=token/);
 
-  const igUrl = buildOAuthPopupUrl("instagram", { instagramAppId: "meta-app-999" }, "https://studio.example.com");
-  assert.match(igUrl, /facebook\.com\/v21\.0\/dialog\/oauth/);
-  assert.doesNotMatch(igUrl, /auth_type=reauthenticate/);
+  const defaultYtUrl = buildOAuthPopupUrl("youtube", {}, "https://deepak11cs.github.io/creator-studio");
+  assert.match(
+    defaultYtUrl,
+    /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/
+  );
+
+  assert.throws(() => buildOAuthPopupUrl("instagram", {}, "https://studio.example.com"));
 
   assert.equal(
     isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() - 1000).toISOString() }),
@@ -121,10 +124,11 @@ test("builds Google and Meta multi-account OAuth URLs without client_secret", ()
 test("validates PWA manifest, service worker, icons, and Play Store assetlinks.json", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"));
   assert.equal(manifest.display, "standalone");
+  assert.equal(manifest.prefer_related_applications, false);
   assert.ok(manifest.icons.some((i) => i.sizes === "192x192"));
   assert.ok(manifest.icons.some((i) => i.sizes === "512x512" && i.purpose === "maskable"));
 
-  for (const icon of ["icon-192.png", "icon-512.png", "icon-maskable-512.png"]) {
+  for (const icon of ["icon-192.png", "icon-512.png", "icon-maskable-512.png", "logo-120.png"]) {
     const stat = fs.statSync(path.join(publicDir, "icons", icon));
     assert.ok(stat.size > 1000, `${icon} should be non-empty PNG`);
   }
@@ -137,7 +141,7 @@ test("validates PWA manifest, service worker, icons, and Play Store assetlinks.j
   assert.ok(fs.existsSync(path.join(publicDir, "oauth-callback.html")));
 });
 
-test("never exposes OAuth tokens in UI account views or exported backups", () => {
+test("never exposes OAuth tokens in UI channel views or exported backups", () => {
   const raw = {
     id: "acc-1",
     platform: "youtube",
@@ -156,10 +160,10 @@ test("never exposes OAuth tokens in UI account views or exported backups", () =>
   assert.equal("accessTokenEnc" in exported[0], false);
 });
 
-test("exports multi-target schedule CSV and validates Google AdSense IDs", () => {
+test("exports multi-channel schedule CSV and validates Google AdSense IDs", () => {
   const accounts = [
-    normalizeAccountInput({ id: "a1", platform: "youtube", handle: "yt_one" }),
-    normalizeAccountInput({ id: "a2", platform: "instagram", handle: "ig_two" }),
+    normalizeAccountInput({ id: "a1", handle: "yt_one" }),
+    normalizeAccountInput({ id: "a2", handle: "yt_two" }),
   ];
   const post = buildScheduledPostRecord(
     {
@@ -180,7 +184,7 @@ test("exports multi-target schedule CSV and validates Google AdSense IDs", () =>
   assert.equal(isValidAdSlot("abc"), false);
 });
 
-test("evaluates YouTube and Instagram required permissions and flags missing scopes", () => {
+test("evaluates YouTube required permissions and flags missing scopes", () => {
   const ytPartial = evaluatePermissions("youtube", [
     "https://www.googleapis.com/auth/youtube.readonly",
   ]);
@@ -195,121 +199,25 @@ test("evaluates YouTube and Instagram required permissions and flags missing sco
   ]);
   assert.equal(ytFull.ok, true);
   assert.equal(ytFull.canPublish, true);
-
-  const igPartial = evaluatePermissions("instagram", ["instagram_basic", "pages_show_list"]);
-  assert.equal(igPartial.ok, false);
-  assert.equal(igPartial.canPublish, false);
-  assert.ok(igPartial.missing.some((m) => m.scope === "instagram_content_publish"));
-
-  const mem = new Map();
-  globalThis.sessionStorage = {
-    setItem: (k, v) => mem.set(k, v),
-    getItem: (k) => mem.get(k) ?? null,
-    removeItem: (k) => mem.delete(k),
-  };
-  const rereqUrl = buildOAuthPopupUrl(
-    "instagram",
-    { instagramAppId: "meta-123" },
-    "https://studio.example.com",
-    { rerequest: true }
-  );
-  assert.match(rereqUrl, /auth_type=rerequest/);
-
-  const defaultYtUrl = buildOAuthPopupUrl("youtube", {}, "https://deepak11cs.github.io/creator-studio");
-  assert.match(
-    defaultYtUrl,
-    /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/
-  );
-
-  const defaultIgUrl = buildOAuthPopupUrl("instagram", {}, "https://deepak11cs.github.io/creator-studio");
-  assert.match(defaultIgUrl, /client_id=1516350110436498/);
-  assert.match(defaultIgUrl, /config_id=4321477984804980/);
-  assert.match(defaultIgUrl, /override_default_response_type=true/);
-  assert.match(defaultIgUrl, /response_type=token/);
-  assert.doesNotMatch(defaultIgUrl, /&scope=/);
-
-  const emptyCfg = buildOAuthPopupUrl(
-    "instagram",
-    { instagramAppId: "meta-custom", instagramConfigId: "" },
-    "https://studio.example.com"
-  );
-  assert.match(emptyCfg, /scope=/);
 });
 
-test("aggregates free YouTube & Instagram audience and post engagement metrics", () => {
+test("filters YouTube metrics by selected channel, paginates, and renders SVG charts", () => {
   const accounts = [
     normalizeAccountInput({
       id: "yt1",
-      platform: "youtube",
-      handle: "yt_main",
-      followerCount: 12500,
-      totalViews: 450000,
-      mediaCount: 42,
-    }),
-    normalizeAccountInput({
-      id: "ig1",
-      platform: "instagram",
-      handle: "ig_main",
-      followerCount: 8400,
-      mediaCount: 110,
-    }),
-  ];
-  const posts = [
-    {
-      id: "p1",
-      targets: [
-        { status: "published", metrics: { views: 1200, likes: 90, comments: 14 } },
-        { status: "scheduled" },
-      ],
-    },
-  ];
-  const agg = aggregateAudienceMetrics(accounts, posts);
-  assert.equal(agg.totalAudience, 20900);
-  assert.equal(agg.youtubeViews, 450000);
-  assert.equal(agg.trackedLikes, 90);
-  assert.equal(agg.trackedComments, 14);
-  assert.equal(formatCompactNumber(12500), "12.5K");
-  assert.equal(formatCompactNumber(2000000), "2M");
-});
-
-test("includes SEO files, canonical tags, and version.json for installed app updates", () => {
-  const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
-  assert.match(html, /rel="canonical"/);
-  assert.match(html, /application\/ld\+json/);
-  assert.match(html, /property="og:title"/);
-
-  const robots = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
-  assert.match(robots, /Sitemap:/);
-  assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
-
-  const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.14.0");
-  const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"));
-  assert.equal(manifest.prefer_related_applications, false);
-  assert.ok(fs.existsSync(path.join(publicDir, "privacy.html")));
-  assert.ok(fs.existsSync(path.join(publicDir, "terms.html")));
-  assert.ok(fs.existsSync(path.join(publicDir, "icons", "logo-120.png")));
-  assert.ok(fs.existsSync(path.join(publicDir, "llms.txt")));
-  assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
-  assert.match(robots, /OAI-SearchBot/);
-  assert.match(robots, /PerplexityBot/);
-});
-
-test("filters metrics by selected account and renders SVG analytics charts", () => {
-  const accounts = [
-    normalizeAccountInput({
-      id: "yt1",
-      platform: "youtube",
       handle: "yt_one",
       followerCount: 1000,
+      totalViews: 450000,
+      mediaCount: 42,
       recentItems: [{ id: "v1", title: "Video One", views: 500, likes: 50, comments: 5 }],
     }),
     normalizeAccountInput({
-      id: "ig1",
-      platform: "instagram",
-      handle: "ig_one",
+      id: "yt2",
+      handle: "yt_two",
       followerCount: 2000,
-      recentItems: [{ id: "m1", title: "Reel One", views: 0, likes: 120, comments: 10 }],
+      totalViews: 100000,
+      mediaCount: 18,
+      recentItems: [{ id: "v2", title: "Video Two", views: 1200, likes: 120, comments: 10 }],
     }),
   ];
   const todayIso = new Date().toISOString();
@@ -320,7 +228,7 @@ test("filters metrics by selected account and renders SVG analytics charts", () 
       scheduledAt: todayIso,
       targets: [
         { accountId: "yt1", platform: "youtube", accountHandle: "yt_one", status: "published", scheduledAt: todayIso, publishedAt: todayIso, metrics: { views: 500, likes: 50, comments: 5 } },
-        { accountId: "ig1", platform: "instagram", accountHandle: "ig_one", status: "scheduled", scheduledAt: todayIso },
+        { accountId: "yt2", platform: "youtube", accountHandle: "yt_two", status: "scheduled", scheduledAt: todayIso },
       ],
     },
   ];
@@ -328,7 +236,13 @@ test("filters metrics by selected account and renders SVG analytics charts", () 
   assert.equal(filterPostsByAccount(posts, "yt1")[0].targets.length, 1);
   const ytOnly = aggregateAudienceMetrics(accounts, posts, "yt1");
   assert.equal(ytOnly.totalAudience, 1000);
+  assert.equal(ytOnly.youtubeViews, 450000);
   assert.equal(ytOnly.engagementRate, 11);
+
+  const allAgg = aggregateAudienceMetrics(accounts, posts, "all");
+  assert.equal(allAgg.totalAudience, 3000);
+  assert.equal(formatCompactNumber(12500), "12.5K");
+  assert.equal(formatCompactNumber(2000000), "2M");
 
   const cadence = buildSevenDayCadence(posts, "all");
   assert.equal(cadence.length, 7);
@@ -345,4 +259,24 @@ test("filters metrics by selected account and renders SVG analytics charts", () 
   assert.equal(page2.page, 2);
   assert.equal(page2.totalPages, 3);
   assert.deepEqual(page2.items, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
+});
+
+test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () => {
+  const html = fs.readFileSync(path.join(publicDir, "index.html"), "utf8");
+  assert.match(html, /rel="canonical"/);
+  assert.match(html, /application\/ld\+json/);
+  assert.match(html, /property="og:title"/);
+
+  const robots = fs.readFileSync(path.join(publicDir, "robots.txt"), "utf8");
+  assert.match(robots, /Sitemap:/);
+  assert.match(robots, /OAI-SearchBot/);
+  assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
+  assert.ok(fs.existsSync(path.join(publicDir, "llms.txt")));
+  assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
+
+  const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
+  assert.equal(ver.version, "0.15.0");
+
+  const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
+  assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);
 });
