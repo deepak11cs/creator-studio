@@ -24,6 +24,7 @@ import {
   buildTopContentSeries,
   filterPostsByAccount,
   formatCompactNumber,
+  paginateList,
 } from "../public/metrics.js";
 import {
   renderCadenceBarChart,
@@ -273,7 +274,9 @@ test("includes SEO files, canonical tags, and version.json for installed app upd
   assert.ok(fs.existsSync(path.join(publicDir, "sitemap.xml")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.11.0");
+  assert.equal(ver.version, "0.12.0");
+  const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.prefer_related_applications, false);
   assert.ok(fs.existsSync(path.join(publicDir, "privacy.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "terms.html")));
   assert.ok(fs.existsSync(path.join(publicDir, "icons", "logo-120.png")));
@@ -324,4 +327,9 @@ test("filters metrics by selected account and renders SVG analytics charts", () 
   assert.match(renderDonutStatusChart({ scheduled: 1, published: 2, failed: 0 }), /<svg/);
   assert.match(renderCadenceBarChart(cadence), /<svg/);
   assert.match(renderHorizontalBarList([{ label: "Video", value: 100, platform: "youtube" }]), /hbar-fill/);
+
+  const page2 = paginateList(Array.from({ length: 25 }, (_, i) => i + 1), 2, 10);
+  assert.equal(page2.page, 2);
+  assert.equal(page2.totalPages, 3);
+  assert.deepEqual(page2.items, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
 });

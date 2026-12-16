@@ -1,6 +1,19 @@
 import { store } from "./db.js";
 import { isTokenExpired } from "./oauth.js";
 
+export function paginateList(items = [], page = 1, pageSize = 10) {
+  const totalItems = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const safePage = Math.min(Math.max(1, Number(page) || 1), totalPages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    page: safePage,
+    totalPages,
+    totalItems,
+  };
+}
+
 export function formatCompactNumber(num) {
   const n = Number(num || 0);
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;

@@ -23,6 +23,7 @@ body {
   background: var(--bg);
   color: var(--text);
   line-height: 1.45;
+  overflow-x: clip;
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -32,6 +33,7 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  overflow-x: clip;
   padding: calc(78px + env(safe-area-inset-top)) 16px 84px;
 }
 
@@ -323,8 +325,9 @@ input:focus, select:focus, textarea:focus {
   gap: 10px;
 }
 
-.card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.badges, .target-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.card-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; min-width: 0; }
+.card-top > div:first-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.badges, .target-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: 100%; }
 
 .pill {
   font-size: 0.74rem;
@@ -473,7 +476,12 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   margin-bottom: 16px;
 }
 
-.chart-card { margin-bottom: 0; }
+.chart-card {
+  margin-bottom: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
 
 .donut-wrap {
   display: flex;
@@ -504,19 +512,52 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   border-radius: 999px;
 }
 
-.hbar-item { margin-bottom: 10px; }
+.hbar-item { margin-bottom: 10px; min-width: 0; }
 .hbar-item:last-child { margin-bottom: 0; }
 .hbar-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 8px;
   font-size: 0.82rem;
   margin-bottom: 4px;
+  min-width: 0;
 }
 .hbar-title {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.hbar-head .muted {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-top: 8px;
+}
+
+.install-banner {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(236, 72, 153, 0.14));
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
 }
 .hbar-track {
   height: 8px;

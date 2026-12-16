@@ -6,6 +6,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta name="theme-color" content="#0b0e14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Creator Studio" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="description" content="Creator Studio is a free, installable YouTube & Instagram scheduler and analytics web app. Connect unlimited channels and accounts, schedule videos, Shorts & Reels, and track free live metrics." />
   <meta name="keywords" content="youtube scheduler, instagram scheduler, reels scheduler, youtube shorts scheduler, multi-account creator manager, free youtube analytics, free instagram analytics, creator studio pwa" />
@@ -17,6 +18,8 @@
   <meta property="og:description" content="Connect unlimited YouTube channels & Instagram accounts, schedule videos, Shorts & Reels, and track free audience & post metrics." />
   <meta property="og:url" content="https://deepak11cs.github.io/creator-studio/" />
   <meta property="og:image" content="https://deepak11cs.github.io/creator-studio/icons/icon-512.png" />
+  <meta property="og:image:width" content="512" />
+  <meta property="og:image:height" content="512" />
   <meta name="twitter:card" content="summary" />
   <meta name="twitter:title" content="Creator Studio — Free YouTube & Instagram Scheduler" />
   <meta name="twitter:description" content="Installable YouTube & Instagram scheduler for unlimited accounts with free audience & post metrics." />
@@ -36,6 +39,12 @@
       "url": "https://deepak11cs.github.io/creator-studio/",
       "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
       "description": "Free installable web app to schedule YouTube videos, Shorts, and Instagram Reels, posts & stories across unlimited connected accounts with free audience and post metrics.",
+      "featureList": [
+        "Unlimited YouTube channels and Instagram accounts",
+        "Native YouTube publishAt scheduling",
+        "Free audience, views, engagement rate, and 7-day cadence graphs",
+        "Offline-ready installable PWA with on-device AES-GCM token encryption"
+      ],
       "offers": {
         "@type": "Offer",
         "price": "0",
@@ -102,6 +111,16 @@
       </section>
 
       <div id="permission-alert" class="alert-banner hidden" role="alert"></div>
+      <div id="install-banner" class="install-banner hidden">
+        <div>
+          <strong>Install Creator Studio App</strong>
+          <div class="muted">Add to your home screen for faster access, offline queue viewing, and automatic updates.</div>
+        </div>
+        <div class="badges">
+          <button id="banner-install-btn" class="btn btn-primary btn-sm" type="button">Install Free App</button>
+          <button id="banner-dismiss-btn" class="btn btn-ghost btn-xs" type="button">Dismiss</button>
+        </div>
+      </div>
 
       <!-- QUEUE TAB -->
       <section id="tab-queue" class="tab-panel active">
@@ -399,7 +418,10 @@
       </section>
 
       <footer class="seo-footer">
-        <div><strong>Creator Studio</strong> — Free installable YouTube &amp; Instagram scheduler for managing unlimited channels and accounts, automated publishing schedules, and live audience &amp; post performance metrics directly from your browser or Android home screen.</div>
+        <div><strong>Creator Studio</strong> — Free installable YouTube &amp; Instagram scheduler for managing unlimited channels and accounts, automated publishing schedules, and live audience &amp; post performance graphs directly from your browser or Android home screen.</div>
+        <div class="muted" style="margin-top:6px">
+          Features: Multi-account Google &amp; Meta Sign-In · Native YouTube <code>publishAt</code> scheduling · Live channel &amp; video analytics charts · CSV export · Encrypted on-device storage
+        </div>
         <div style="margin-top:6px">
           <a href="./privacy.html">Privacy Policy</a> · <a href="./terms.html">Terms of Service</a>
         </div>

@@ -14,6 +14,7 @@ import {
   buildTopContentSeries,
   filterPostsByAccount,
   formatCompactNumber,
+  paginateList,
   refreshAllAccountMetrics,
   refreshPublishedPostMetrics,
 } from "./metrics.js";
@@ -23,8 +24,9 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.11.0";
+const APP_VERSION = "0.12.0";
 const ENABLE_INSTAGRAM = true;
+const PAGE_SIZE = 10;
 
 const state = {
   accounts: [],
@@ -33,6 +35,8 @@ const state = {
   settings: null,
   activeAccountId: "all",
   postStatusFilter: "",
+  queuePage: 1,
+  metricsPage: 1,
   accountPlatformFilter: "",
   accountSearch: "",
   targetSearch: "",
@@ -280,6 +284,17 @@ async function loadSettingsAndReadiness() {
   await renderNonInvasiveAd($("ad-slot-queue"));
 }
 
+function renderPaginationHtml(scope, page, totalPages, totalItems) {
+  if (totalPages <= 1) return "";
+  return `
+    <div class="pagination-bar" data-page-scope="${scope}">
+      <button class="btn btn-secondary btn-xs" data-page-nav="${scope}:${page - 1}" type="button" ${page <= 1 ? "disabled" : ""}>Previous</button>
+      <span class="muted">Page ${page} of ${totalPages} (${totalItems} items)</span>
+      <button class="btn btn-secondary btn-xs" data-page-nav="${scope}:${page + 1}" type="button" ${page >= totalPages ? "disabled" : ""}>Next</button>
+    </div>
+  `;
+}
+
 function renderQueue() {
   const root = $("queue-list");
   const filter = state.postStatusFilter;
@@ -291,24 +306,28 @@ function renderQueue() {
     return;
   }
 
-  root.innerHTML = items
-    .map((p) => {
-      const when = new Date(p.scheduledAt).toLocaleString();
-      const targetBadges = p.targets
-        .map((t) => {
-          const platClass = t.platform === "youtube" ? "pill-yt" : "pill-ig";
-          const statClass =
-            t.status === "published" ? "pill-ok" : t.status === "failed" ? "pill-err" : "pill-warn";
-          const link = t.remoteUrl
-            ? ` · <a href="${escapeHtml(t.remoteUrl)}" target="_blank">View</a>`
-            : "";
-          const err = t.errorMessage ? ` title="${escapeHtml(t.errorMessage)}"` : "";
-          return `<span class="pill ${platClass}"${err}>${escapeHtml(t.platform.toUpperCase())} ${escapeHtml(t.accountHandle)} · <strong class="${statClass}">${escapeHtml(t.status)}</strong>${link}</span>`;
-        })
-        .join("");
+  const paged = paginateList(items, state.queuePage, PAGE_SIZE);
+  state.queuePage = paged.page;
 
-      const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
-      return `
+  root.innerHTML =
+    paged.items
+      .map((p) => {
+        const when = new Date(p.scheduledAt).toLocaleString();
+        const targetBadges = p.targets
+          .map((t) => {
+            const platClass = t.platform === "youtube" ? "pill-yt" : "pill-ig";
+            const statClass =
+              t.status === "published" ? "pill-ok" : t.status === "failed" ? "pill-err" : "pill-warn";
+            const link = t.remoteUrl
+              ? ` · <a href="${escapeHtml(t.remoteUrl)}" target="_blank">View</a>`
+              : "";
+            const err = t.errorMessage ? ` title="${escapeHtml(t.errorMessage)}"` : "";
+            return `<span class="pill ${platClass}"${err}>${escapeHtml(t.platform.toUpperCase())} ${escapeHtml(t.accountHandle)} · <strong class="${statClass}">${escapeHtml(t.status)}</strong>${link}</span>`;
+          })
+          .join("");
+
+        const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
+        return `
         <article class="post-card">
           <div class="card-top">
             <div>
@@ -326,8 +345,8 @@ function renderQueue() {
           <div class="target-pills">${targetBadges}</div>
         </article>
       `;
-    })
-    .join("");
+      })
+      .join("") + renderPaginationHtml("queue", paged.page, paged.totalPages, paged.totalItems);
 }
 
 function renderCalendar() {
@@ -519,9 +538,12 @@ function renderMetrics() {
   if (!contentRows.length) {
     postRoot.innerHTML = `<div class="panel-card muted">No recent or published content yet. Tap <strong>Sync Live Metrics</strong> to fetch your latest videos/posts.</div>`;
   } else {
-    postRoot.innerHTML = contentRows
-      .map(
-        (row) => `
+    const pagedRows = paginateList(contentRows, state.metricsPage, PAGE_SIZE);
+    state.metricsPage = pagedRows.page;
+    postRoot.innerHTML =
+      pagedRows.items
+        .map(
+          (row) => `
           <div class="panel-card" style="margin-bottom:0">
             <div class="card-top">
               <div>
@@ -536,8 +558,9 @@ function renderMetrics() {
             </div>
           </div>
         `
-      )
-      .join("");
+        )
+        .join("") +
+      renderPaginationHtml("metrics", pagedRows.page, pagedRows.totalPages, pagedRows.totalItems);
   }
 }
 
@@ -886,6 +909,8 @@ function downloadTextFile(filename, content, mime = "application/json") {
 function wireEvents() {
   $("active-account-select").addEventListener("change", (e) => {
     state.activeAccountId = e.target.value || "all";
+    state.queuePage = 1;
+    state.metricsPage = 1;
     try {
       localStorage.setItem("cs_active_account", state.activeAccountId);
     } catch {}
@@ -899,6 +924,20 @@ function wireEvents() {
     renderMetrics();
   });
 
+  document.addEventListener("click", (e) => {
+    const nav = e.target.dataset?.pageNav;
+    if (!nav) return;
+    const [scope, pageStr] = nav.split(":");
+    const nextPage = Number(pageStr);
+    if (scope === "queue") {
+      state.queuePage = nextPage;
+      renderQueue();
+    } else if (scope === "metrics") {
+      state.metricsPage = nextPage;
+      renderMetrics();
+    }
+  });
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
@@ -908,6 +947,7 @@ function wireEvents() {
       document.querySelectorAll("[data-status]").forEach((c) => c.classList.remove("active"));
       chip.classList.add("active");
       state.postStatusFilter = chip.dataset.status;
+      state.queuePage = 1;
       renderQueue();
     });
   });
@@ -1282,18 +1322,31 @@ function wireEvents() {
     if (ev.data?.type === "cs-oauth-callback") handleOAuthPayload(ev.data);
   });
 
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    state.deferredInstallPrompt = e;
-    $("install-btn").classList.remove("hidden");
-  });
-
-  $("install-btn").addEventListener("click", async () => {
+  const triggerInstallPrompt = async () => {
     if (!state.deferredInstallPrompt) return;
     state.deferredInstallPrompt.prompt();
     await state.deferredInstallPrompt.userChoice;
     state.deferredInstallPrompt = null;
     $("install-btn").classList.add("hidden");
+    $("install-banner").classList.add("hidden");
+  };
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    $("install-btn").classList.remove("hidden");
+    if (!localStorage.getItem("cs_install_dismissed")) {
+      $("install-banner").classList.remove("hidden");
+    }
+  });
+
+  $("install-btn").addEventListener("click", triggerInstallPrompt);
+  $("banner-install-btn").addEventListener("click", triggerInstallPrompt);
+  $("banner-dismiss-btn").addEventListener("click", () => {
+    $("install-banner").classList.add("hidden");
+    try {
+      localStorage.setItem("cs_install_dismissed", "1");
+    } catch {}
   });
 
   $("update-btn").addEventListener("click", () => {
