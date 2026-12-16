@@ -15,7 +15,7 @@ import {
   refreshPublishedPostMetrics,
 } from "./metrics.js";
 
-const APP_VERSION = "0.9.0";
+const APP_VERSION = "0.9.1";
 const ENABLE_INSTAGRAM = false;
 
 const state = {
