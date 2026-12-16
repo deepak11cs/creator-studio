@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.15.3",
+          "softwareVersion": "0.15.4",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -138,7 +138,6 @@
       <button class="nav-btn" data-tab="calendar" type="button">Calendar</button>
       <button class="nav-btn" data-tab="metrics" type="button">Metrics</button>
       <button class="nav-btn" data-tab="accounts" type="button">Accounts</button>
-      <button class="nav-btn" data-tab="settings" type="button">Settings</button>
     </nav>
 
     <main class="main-content">
@@ -374,45 +373,19 @@
           <input id="accounts-search" type="search" placeholder="Search connected channels..." />
         </div>
         <div id="accounts-list" class="card-stack"></div>
-      </section>
 
-      <!-- SETTINGS & PLAY STORE TAB -->
-      <section id="tab-settings" class="tab-panel">
-        <div class="section-head">
-          <h2>OAuth &amp; Play Store Settings</h2>
-        </div>
-
-        <div id="pwa-readiness-card" class="panel-card"></div>
-
-        <form id="settings-form" class="panel-card form-grid">
-          <h3 class="full">OAuth &amp; Play Store Configuration</h3>
-
-          <div class="field full">
-            <label for="set-yt-id">Google / YouTube OAuth Client ID</label>
-            <input id="set-yt-id" type="text" placeholder="xxx.apps.googleusercontent.com" />
-            <small class="muted">Authorized JS Origin: <code class="origin-preview"></code> · Redirect URI: <code class="callback-preview"></code></small>
-          </div>
-
-          <div class="field">
-            <label for="set-twa-pkg">Android Play Store Package Name</label>
-            <input id="set-twa-pkg" type="text" placeholder="app.creatorstudio.twa" />
-          </div>
-          <div class="field">
-            <label for="set-twa-fps">Play App Signing SHA-256 Fingerprints (comma-separated)</label>
-            <input id="set-twa-fps" type="text" placeholder="AA:BB:CC:..." />
-          </div>
-
-          <div class="field full form-actions">
-            <button class="btn btn-primary" type="submit">Save Configuration</button>
-            <button id="check-update-btn" class="btn btn-secondary" type="button">Check for Updates</button>
-            <button id="download-assetlinks-btn" class="btn btn-secondary" type="button">Download assetlinks.json</button>
-            <button id="export-backup-btn" class="btn btn-ghost" type="button">Export Safe Backup</button>
-            <label class="btn btn-ghost" style="cursor:pointer">
+        <details class="panel-card" style="margin-top:16px">
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.15.4</span></summary>
+          <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
+          <div class="form-actions" style="margin-top:10px">
+            <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
+            <button id="export-backup-btn" class="btn btn-ghost btn-sm" type="button">Export Safe Backup</button>
+            <label class="btn btn-ghost btn-sm" style="cursor:pointer">
               Import Backup
               <input id="import-backup-input" type="file" accept="application/json" class="hidden" />
             </label>
           </div>
-        </form>
+        </details>
       </section>
 
       <footer class="seo-footer">
@@ -461,37 +434,8 @@
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
         <span>Accounts</span>
       </button>
-      <button class="nav-btn" data-tab="settings" type="button">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>Settings</span>
-      </button>
     </nav>
   </div>
-
-  <dialog id="oauth-setup-dialog" class="modal-dialog" aria-labelledby="oauth-modal-title">
-    <form id="oauth-setup-form" class="modal-card">
-      <div class="card-top">
-        <h3 id="oauth-modal-title" style="margin:0">Connect YouTube in Browser</h3>
-        <button id="oauth-modal-close" class="btn btn-ghost btn-xs" type="button">Close</button>
-      </div>
-      <p id="oauth-modal-desc" class="muted" style="margin:8px 0">Google requires a Web OAuth Client ID to open YouTube sign-in. Paste it once below to jump straight to Google authorization:</p>
-      <div class="media-box" style="margin-bottom:12px">
-        <div class="muted" style="font-size:0.78rem">Authorized JS Origin: <code id="oauth-modal-origin"></code></div>
-        <div class="muted" style="font-size:0.78rem">Redirect URI: <code id="oauth-modal-redirect"></code></div>
-        <div class="oauth-connect-row">
-          <button id="oauth-copy-redirect" class="btn btn-secondary btn-xs" type="button">Copy Redirect URI</button>
-          <a id="oauth-console-link" class="btn btn-ghost btn-xs" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Open Google Cloud Console</a>
-        </div>
-      </div>
-      <div class="field" style="margin-bottom:12px">
-        <label id="oauth-modal-label" for="oauth-modal-client-id">Google OAuth Client ID *</label>
-        <input id="oauth-modal-client-id" type="text" required placeholder="xxx.apps.googleusercontent.com" />
-      </div>
-      <div class="form-actions">
-        <button class="btn btn-primary" type="submit">Save &amp; Authorize in Browser</button>
-      </div>
-    </form>
-  </dialog>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="./app.js" type="module"></script>

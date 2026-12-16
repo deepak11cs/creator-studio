@@ -2,9 +2,7 @@ import { store, sanitizeAccountsForExport, postsToCsv } from "./db.js";
 import {
   buildOAuthPopupUrl,
   completeBrowserOAuth,
-  getEffectiveClientId,
   isTokenExpired,
-  MissingClientIdError,
 } from "./oauth.js";
 import { publishTarget } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
@@ -24,7 +22,7 @@ import {
   renderHorizontalBarList,
 } from "./charts.js";
 
-const APP_VERSION = "0.15.3";
+const APP_VERSION = "0.15.4";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -245,49 +243,10 @@ function renderTemplatesSelect() {
   $("delete-template-btn").classList.toggle("hidden", !sel.value);
 }
 
-async function loadSettingsAndReadiness() {
-  const settings = await store.getSettings();
-  state.settings = settings;
-
-  $("set-yt-id").value = settings.youtubeClientId || "";
-  $("set-twa-pkg").value = settings.twaPackageName || "app.creatorstudio.twa";
-  $("set-twa-fps").value = (settings.twaSha256Fingerprints || []).join(", ");
-
-  const appBase = new URL(".", location.href).href.replace(/\/$/, "");
-  document.querySelectorAll(".origin-preview").forEach((el) => {
-    el.textContent = location.origin;
-  });
-  document.querySelectorAll(".callback-preview").forEach((el) => {
-    el.textContent = `${appBase}/oauth-callback.html`;
-  });
-
-  const isHttps = location.protocol === "https:";
-  const hasFps = (settings.twaSha256Fingerprints || []).length > 0;
-  const hasCrypto = Boolean(globalThis.crypto?.subtle);
-  let assetlinksLive = false;
-  try {
-    const res = await fetch(`${location.origin}/.well-known/assetlinks.json`, { cache: "no-store" });
-    assetlinksLive = res.ok;
-  } catch {}
-  if (!assetlinksLive) {
-    try {
-      const res = await fetch("./.well-known/assetlinks.json", { cache: "no-store" });
-      assetlinksLive = res.ok;
-    } catch {}
-  }
-
-  $("pwa-readiness-card").innerHTML = `
-    <h3>Play Store &amp; App Readiness <span class="pill">v${APP_VERSION}</span></h3>
-    <ul class="checklist">
-      <li>${hasCrypto ? "🔒" : "⚠️"} Token Protection: ${hasCrypto ? "AES-GCM 256-bit on-device encryption active (isolated from ads &amp; backups)" : "Web Crypto unavailable"}</li>
-      <li>${isHttps ? "✅" : "⚠️"} HTTPS Origin (required for Play Store TWA &amp; OAuth): <code>${escapeHtml(appBase)}</code></li>
-      <li>✅ Web App Manifest: <a href="./manifest.webmanifest" target="_blank">manifest.webmanifest</a></li>
-      <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
-      <li>${assetlinksLive && hasFps ? "✅" : "⚠️"} Asset Links: <a href="./.well-known/assetlinks.json" target="_blank">.well-known/assetlinks.json</a> ${hasFps ? "" : "(for Play Store fullscreen, also host at domain root /.well-known/assetlinks.json)"}</li>
-      <li>${getEffectiveClientId("youtube", settings) ? "✅" : "ℹ️"} YouTube OAuth: ${getEffectiveClientId("youtube", settings) ? "Configured" : "Add Client ID below or on Connect"}</li>
-    </ul>
-  `;
-
+async function initAppServices() {
+  state.settings = await store.getSettings();
+  const verPill = $("app-version-pill");
+  if (verPill) verPill.textContent = `v${APP_VERSION}`;
   await renderNonInvasiveAd($("ad-slot-queue"));
 }
 
@@ -819,24 +778,6 @@ async function submitPost(publishImmediately) {
   switchTab("queue");
 }
 
-function openOAuthSetupModal() {
-  const dlg = $("oauth-setup-dialog");
-  const appBase = new URL(".", location.href).href.replace(/\/$/, "");
-  $("oauth-modal-origin").textContent = location.origin;
-  $("oauth-modal-redirect").textContent = `${appBase}/oauth-callback.html`;
-  $("oauth-modal-client-id").value = getEffectiveClientId("youtube", state.settings || {});
-
-  if (typeof dlg.showModal === "function") dlg.showModal();
-  else dlg.setAttribute("open", "open");
-  setTimeout(() => $("oauth-modal-client-id")?.focus(), 50);
-}
-
-function closeOAuthSetupModal() {
-  const dlg = $("oauth-setup-dialog");
-  if (typeof dlg.close === "function" && dlg.open) dlg.close();
-  else dlg.removeAttribute("open");
-}
-
 function startYouTubeOAuth({ reconnect = false, returnTab = null, autoSync = false } = {}) {
   try {
     const appBase = new URL(".", location.href).href.replace(/\/$/, "");
@@ -848,10 +789,6 @@ function startYouTubeOAuth({ reconnect = false, returnTab = null, autoSync = fal
     const url = buildOAuthPopupUrl("youtube", state.settings || {}, appBase, { reconnect });
     window.location.assign(url);
   } catch (err) {
-    if (err instanceof MissingClientIdError) {
-      openOAuthSetupModal();
-      return;
-    }
     showToast(err.message, true);
   }
 }
@@ -1159,70 +1096,6 @@ function wireEvents() {
 
   $("oauth-yt-btn").addEventListener("click", () => startYouTubeOAuth({ reconnect: false, returnTab: "accounts" }));
 
-  $("oauth-modal-close").addEventListener("click", closeOAuthSetupModal);
-  $("oauth-copy-redirect").addEventListener("click", async () => {
-    const uri = $("oauth-modal-redirect").textContent;
-    try {
-      await navigator.clipboard.writeText(uri);
-      showToast("Redirect URI copied");
-    } catch {
-      showToast(uri);
-    }
-  });
-  $("oauth-setup-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const val = $("oauth-modal-client-id").value.trim();
-    if (!val) return;
-    state.settings = await store.saveSettings({ youtubeClientId: val });
-    $("set-yt-id").value = state.settings.youtubeClientId || "";
-    closeOAuthSetupModal();
-    startYouTubeOAuth();
-  });
-
-  $("settings-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      const fps = $("set-twa-fps").value
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      await store.saveSettings({
-        youtubeClientId: $("set-yt-id").value.trim(),
-        twaPackageName: $("set-twa-pkg").value.trim() || "app.creatorstudio.twa",
-        twaSha256Fingerprints: fps,
-      });
-      showToast("Configuration saved on-device");
-      await loadSettingsAndReadiness();
-    } catch (err) {
-      showToast(err.message, true);
-    }
-  });
-
-  $("download-assetlinks-btn").addEventListener("click", async () => {
-    const s = await store.getSettings();
-    const fps = s.twaSha256Fingerprints?.length
-      ? s.twaSha256Fingerprints
-      : ["REPLACE_WITH_PLAY_APP_SIGNING_SHA256_FINGERPRINT"];
-    downloadTextFile(
-      "assetlinks.json",
-      JSON.stringify(
-        [
-          {
-            relation: ["delegate_permission/common.handle_all_urls"],
-            target: {
-              namespace: "android_app",
-              package_name: s.twaPackageName || "app.creatorstudio.twa",
-              sha256_cert_fingerprints: fps,
-            },
-          },
-        ],
-        null,
-        2
-      )
-    );
-    showToast("Downloaded assetlinks.json — place at domain root /.well-known/");
-  });
-
   $("export-backup-btn").addEventListener("click", async () => {
     const [accounts, posts, templates, settings] = await Promise.all([
       store.listAccounts(),
@@ -1463,11 +1336,11 @@ async function init() {
   }
 
   const hashTab = location.hash.replace("#", "") || savedReturnTab;
-  if (["queue", "compose", "calendar", "metrics", "accounts", "settings"].includes(hashTab)) {
+  if (["queue", "compose", "calendar", "metrics", "accounts"].includes(hashTab)) {
     switchTab(hashTab);
   }
 
-  await Promise.all([refreshAll(), loadSettingsAndReadiness()]);
+  await Promise.all([refreshAll(), initAppServices()]);
   if (oauthSucceeded && shouldAutoSync) {
     await syncMetricsNow();
   }
