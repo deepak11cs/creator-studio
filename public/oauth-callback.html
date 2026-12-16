@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Connecting Account...</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b0e14; color: #f1f5f9; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  </style>
+</head>
+<body>
+  <p id="msg">Completing account connection...</p>
+  <script>
+    const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const queryParams = new URLSearchParams(location.search);
+    const state = hashParams.get("state") || queryParams.get("state") || "";
+    const platform = state.split(":")[0] || "";
+    const payload = {
+      type: "cs-oauth-callback",
+      platform,
+      state,
+      accessToken: hashParams.get("access_token") || "",
+      expiresIn: hashParams.get("expires_in") || "",
+      error: hashParams.get("error") || queryParams.get("error") || "",
+      errorDescription: hashParams.get("error_description") || queryParams.get("error_description") || ""
+    };
+
+    if (window.opener) {
+      window.opener.postMessage(payload, location.origin);
+      window.close();
+    } else {
+      try {
+        sessionStorage.setItem("cs_oauth_pending", JSON.stringify(payload));
+      } catch {}
+      location.replace("./#accounts");
+    }
+  </script>
+</body>
+</html>

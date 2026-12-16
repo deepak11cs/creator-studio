@@ -1,0 +1,56 @@
+{
+  "packageId": "app.creatorstudio.twa",
+  "host": "deepak11cs.github.io",
+  "name": "Creator Studio",
+  "launcherName": "CreatorStudio",
+  "display": "standalone",
+  "themeColor": "#0B0E14",
+  "themeColorDark": "#0B0E14",
+  "navigationColor": "#0B0E14",
+  "navigationColorDark": "#0B0E14",
+  "navigationDividerColor": "#0B0E14",
+  "navigationDividerColorDark": "#0B0E14",
+  "backgroundColor": "#0B0E14",
+  "enableNotifications": true,
+  "startUrl": "/creator-studio/?source=twa",
+  "iconUrl": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
+  "maskableIconUrl": "https://deepak11cs.github.io/creator-studio/icons/icon-maskable-512.png",
+  "monochromeIconUrl": "https://deepak11cs.github.io/creator-studio/icons/icon-192.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "./android.keystore",
+    "alias": "creatorstudio"
+  },
+  "appVersionCode": 1,
+  "appVersionName": "0.1.0",
+  "shortcuts": [
+    {
+      "name": "Schedule Post",
+      "shortName": "Compose",
+      "url": "https://deepak11cs.github.io/creator-studio/#compose",
+      "chosenIconUrl": "https://deepak11cs.github.io/creator-studio/icons/icon-192.png"
+    },
+    {
+      "name": "Connected Accounts",
+      "shortName": "Accounts",
+      "url": "https://deepak11cs.github.io/creator-studio/#accounts",
+      "chosenIconUrl": "https://deepak11cs.github.io/creator-studio/icons/icon-192.png"
+    }
+  ],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://deepak11cs.github.io/creator-studio/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {
+    "playBilling": {
+      "enabled": false
+    }
+  },
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": true,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "minSdkVersion": 21,
+  "orientation": "portrait"
+}

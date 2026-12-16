@@ -1,0 +1,720 @@
+import { store } from "./db.js";
+import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oauth.js";
+import { publishTarget } from "./publishers.js";
+
+const state = {
+  accounts: [],
+  posts: [],
+  settings: null,
+  postStatusFilter: "",
+  accountPlatformFilter: "",
+  accountSearch: "",
+  targetSearch: "",
+  selectedAccountIds: new Set(),
+  deferredInstallPrompt: null,
+  schedulerBusy: false,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg, isErr = false) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.style.borderColor = isErr ? "var(--err)" : "var(--primary)";
+  el.classList.remove("hidden");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.add("hidden"), 3600);
+}
+
+function escapeHtml(s) {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function toLocalInputValue(iso) {
+  const d = iso ? new Date(iso) : new Date(Date.now() + 3600_000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function switchTab(tab) {
+  document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+  const panel = $(`tab-${tab}`);
+  if (panel) panel.classList.add("active");
+  if (location.hash !== `#${tab}`) history.replaceState(null, "", `#${tab}`);
+}
+
+async function refreshAll() {
+  const [accounts, posts] = await Promise.all([store.listAccounts(), store.listPosts()]);
+  state.accounts = accounts;
+  state.posts = posts;
+
+  const ytCount = accounts.filter((a) => a.platform === "youtube").length;
+  const igCount = accounts.filter((a) => a.platform === "instagram").length;
+  let scheduled = 0;
+  let published = 0;
+  let failed = 0;
+  for (const p of posts) {
+    for (const t of p.targets) {
+      if (t.status === "scheduled" || t.status === "publishing") scheduled++;
+      else if (t.status === "published") published++;
+      else if (t.status === "failed") failed++;
+    }
+  }
+
+  $("stat-accounts").textContent = accounts.length;
+  $("stat-accounts-split").textContent = `${ytCount} YT · ${igCount} IG (Unlimited)`;
+  $("stat-scheduled").textContent = scheduled;
+  $("stat-published").textContent = published;
+  $("stat-failed").textContent = failed;
+
+  renderQueue();
+  renderCalendar();
+  renderAccounts();
+  renderTargetPicker();
+}
+
+async function loadSettingsAndReadiness() {
+  const settings = await store.getSettings();
+  state.settings = settings;
+
+  $("set-yt-id").value = settings.youtubeClientId || "";
+  $("set-ig-id").value = settings.instagramAppId || "";
+  $("set-cld-name").value = settings.cloudinaryCloudName || "";
+  $("set-cld-preset").value = settings.cloudinaryUploadPreset || "";
+  $("set-twa-pkg").value = settings.twaPackageName || "app.creatorstudio.twa";
+  $("set-twa-fps").value = (settings.twaSha256Fingerprints || []).join(", ");
+
+  const appBase = new URL(".", location.href).href.replace(/\/$/, "");
+  document.querySelectorAll(".origin-preview").forEach((el) => {
+    el.textContent = location.origin;
+  });
+  document.querySelectorAll(".callback-preview").forEach((el) => {
+    el.textContent = `${appBase}/oauth-callback.html`;
+  });
+
+  const isHttps = location.protocol === "https:";
+  const hasFps = (settings.twaSha256Fingerprints || []).length > 0;
+  let assetlinksLive = false;
+  try {
+    const res = await fetch(`${location.origin}/.well-known/assetlinks.json`, { cache: "no-store" });
+    assetlinksLive = res.ok;
+  } catch {}
+  if (!assetlinksLive) {
+    try {
+      const res = await fetch("./.well-known/assetlinks.json", { cache: "no-store" });
+      assetlinksLive = res.ok;
+    } catch {}
+  }
+
+  $("pwa-readiness-card").innerHTML = `
+    <h3>Play Store &amp; Zero-Backend Readiness</h3>
+    <ul class="checklist">
+      <li>${isHttps ? "✅" : "⚠️"} HTTPS Origin (required for Play Store TWA &amp; OAuth): <code>${escapeHtml(appBase)}</code></li>
+      <li>✅ Web App Manifest: <a href="./manifest.webmanifest" target="_blank">manifest.webmanifest</a></li>
+      <li>✅ Offline Service Worker: <a href="./sw.js" target="_blank">sw.js</a></li>
+      <li>${assetlinksLive && hasFps ? "✅" : "⚠️"} Asset Links: <a href="./.well-known/assetlinks.json" target="_blank">.well-known/assetlinks.json</a> ${hasFps ? "" : "(for Play Store fullscreen, also host at domain root /.well-known/assetlinks.json)"}</li>
+      <li>${settings.youtubeClientId ? "✅" : "ℹ️"} YouTube Browser OAuth: ${settings.youtubeClientId ? "Configured" : "Add Client ID below or use Sandbox"}</li>
+      <li>${settings.instagramAppId ? "✅" : "ℹ️"} Instagram Browser OAuth: ${settings.instagramAppId ? "Configured" : "Add Meta App ID below or use Sandbox/Token"}</li>
+    </ul>
+  `;
+}
+
+function renderQueue() {
+  const root = $("queue-list");
+  const filter = state.postStatusFilter;
+  const items = state.posts.filter((p) => !filter || p.targets.some((t) => t.status === filter));
+
+  if (!items.length) {
+    root.innerHTML = `<div class="panel-card muted">No scheduled posts yet. Open <strong>Compose</strong> to schedule across YouTube &amp; Instagram.</div>`;
+    return;
+  }
+
+  root.innerHTML = items
+    .map((p) => {
+      const when = new Date(p.scheduledAt).toLocaleString();
+      const targetBadges = p.targets
+        .map((t) => {
+          const platClass = t.platform === "youtube" ? "pill-yt" : "pill-ig";
+          const statClass =
+            t.status === "published" ? "pill-ok" : t.status === "failed" ? "pill-err" : "pill-warn";
+          const link = t.remoteUrl
+            ? ` · <a href="${escapeHtml(t.remoteUrl)}" target="_blank">View</a>`
+            : "";
+          const err = t.errorMessage ? ` title="${escapeHtml(t.errorMessage)}"` : "";
+          return `<span class="pill ${platClass}"${err}>${escapeHtml(t.platform.toUpperCase())} ${escapeHtml(t.accountHandle)} · <strong class="${statClass}">${escapeHtml(t.status)}</strong>${link}</span>`;
+        })
+        .join("");
+
+      const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
+      return `
+        <article class="post-card">
+          <div class="card-top">
+            <div>
+              <strong>${escapeHtml(p.title)}</strong>
+              <div class="muted">${escapeHtml(p.contentKind)} · ${escapeHtml(p.visibility)} · Scheduled: ${escapeHtml(when)}</div>
+            </div>
+            <div class="badges">
+              ${canPublish ? `<button class="btn btn-primary btn-xs" data-publish-id="${escapeHtml(p.id)}" type="button">Publish Now</button>` : ""}
+              <button class="btn btn-secondary btn-xs" data-edit-id="${escapeHtml(p.id)}" type="button">Edit</button>
+              <button class="btn btn-danger btn-xs" data-delete-post-id="${escapeHtml(p.id)}" type="button">Delete</button>
+            </div>
+          </div>
+          ${p.caption ? `<p style="margin:0">${escapeHtml(p.caption)}</p>` : ""}
+          <div class="target-pills">${targetBadges}</div>
+        </article>
+      `;
+    })
+    .join("");
+}
+
+function renderCalendar() {
+  const root = $("calendar-list");
+  if (!state.posts.length) {
+    root.innerHTML = `<div class="panel-card muted">Calendar is empty.</div>`;
+    return;
+  }
+  const byDay = new Map();
+  for (const p of state.posts) {
+    const day = new Date(p.scheduledAt).toLocaleDateString(undefined, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day).push(p);
+  }
+  root.innerHTML = [...byDay.entries()]
+    .map(
+      ([day, posts]) => `
+    <div class="panel-card">
+      <h3 style="margin-top:0">${escapeHtml(day)}</h3>
+      <div class="card-stack">
+        ${posts
+          .map((p) => {
+            const time = new Date(p.scheduledAt).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            return `<div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
+              <div><strong>${escapeHtml(time)}</strong> · ${escapeHtml(p.title)} <span class="muted">(${p.targets.length} account${p.targets.length === 1 ? "" : "s"})</span></div>
+              <span class="pill">${escapeHtml(p.contentKind)}</span>
+            </div>`;
+          })
+          .join("")}
+      </div>
+    </div>
+  `
+    )
+    .join("");
+}
+
+function renderAccounts() {
+  const root = $("accounts-list");
+  const q = state.accountSearch.toLowerCase();
+  const list = state.accounts.filter((a) => {
+    if (state.accountPlatformFilter && a.platform !== state.accountPlatformFilter) return false;
+    if (q && !a.handle.toLowerCase().includes(q) && !a.displayName.toLowerCase().includes(q)) {
+      return false;
+    }
+    return true;
+  });
+
+  if (!list.length) {
+    root.innerHTML = `<div class="panel-card muted">No matching accounts. Connect unlimited YouTube channels and Instagram accounts above.</div>`;
+    return;
+  }
+
+  root.innerHTML = list
+    .map((a) => {
+      const expired = isTokenExpired(a);
+      return `
+      <article class="account-card">
+        <div class="card-top">
+          <div>
+            <strong>${escapeHtml(a.displayName)}</strong> <span class="muted">${escapeHtml(a.handle)}</span>
+            <div class="badges" style="margin-top:6px">
+              <span class="pill ${a.platform === "youtube" ? "pill-yt" : "pill-ig"}">${escapeHtml(a.platform.toUpperCase())}</span>
+              <span class="pill">${escapeHtml(a.authMode)}</span>
+              <span class="pill ${a.active ? "pill-ok" : "pill-warn"}">${a.active ? "Active" : "Paused"}</span>
+              ${expired ? `<span class="pill pill-err">Token Expired</span>` : ""}
+            </div>
+          </div>
+          <div class="badges">
+            ${expired ? `<button class="btn btn-primary btn-xs" data-reconnect-platform="${escapeHtml(a.platform)}" type="button">Reconnect</button>` : ""}
+            <button class="btn btn-secondary btn-xs" data-toggle-acc="${escapeHtml(a.id)}" data-next-active="${!a.active}" type="button">${a.active ? "Pause" : "Resume"}</button>
+            <button class="btn btn-danger btn-xs" data-delete-acc="${escapeHtml(a.id)}" type="button">Disconnect</button>
+          </div>
+        </div>
+      </article>
+    `;
+    })
+    .join("");
+}
+
+function renderTargetPicker() {
+  const root = $("target-picker");
+  const q = state.targetSearch.toLowerCase();
+  const visible = state.accounts.filter(
+    (a) => !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q)
+  );
+
+  if (!visible.length) {
+    root.innerHTML = `<div class="muted">Connect at least one YouTube or Instagram account in the Accounts tab first.</div>`;
+    return;
+  }
+
+  root.innerHTML = visible
+    .map((a) => {
+      const checked = state.selectedAccountIds.has(a.id);
+      return `
+      <label class="target-option ${checked ? "selected" : ""}">
+        <input type="checkbox" value="${escapeHtml(a.id)}" ${checked ? "checked" : ""} />
+        <div>
+          <div style="font-weight:600;font-size:0.88rem">${escapeHtml(a.displayName)}</div>
+          <div class="muted" style="font-size:0.76rem">${escapeHtml(a.platform.toUpperCase())} · ${escapeHtml(a.handle)}</div>
+        </div>
+      </label>
+    `;
+    })
+    .join("");
+}
+
+function startEditPost(postId) {
+  const post = state.posts.find((p) => p.id === postId);
+  if (!post) return;
+  $("edit-post-id").value = post.id;
+  $("compose-heading").textContent = "Edit Scheduled Post";
+  $("compose-reset-btn").classList.remove("hidden");
+  $("save-schedule-btn").textContent = "Save Changes";
+  $("post-title").value = post.title;
+  $("post-caption").value = post.caption;
+  $("post-kind").value = post.contentKind;
+  $("post-visibility").value = post.visibility;
+  $("post-tags").value = (post.tags || []).join(", ");
+  $("post-media-asset-id").value = post.mediaAssetId || "";
+  $("post-media-url").value = post.mediaUrl || "";
+  $("post-scheduled-at").value = toLocalInputValue(post.scheduledAt);
+  state.selectedAccountIds = new Set(post.targets.map((t) => t.accountId));
+  renderTargetPicker();
+  switchTab("compose");
+}
+
+function resetComposeForm() {
+  $("compose-form").reset();
+  $("edit-post-id").value = "";
+  $("post-media-asset-id").value = "";
+  $("upload-status").textContent = "";
+  $("compose-heading").textContent = "Schedule New Content";
+  $("compose-reset-btn").classList.add("hidden");
+  $("save-schedule-btn").textContent = "Schedule Post";
+  $("post-scheduled-at").value = toLocalInputValue();
+  state.selectedAccountIds.clear();
+  renderTargetPicker();
+}
+
+async function executeTargets(post, targetFilterFn, { useNativeYouTubeSchedule = false } = {}) {
+  for (const target of post.targets) {
+    if (!targetFilterFn(target)) continue;
+    await store.updateTargetState(post.id, target.id, { status: "publishing", errorMessage: null });
+    try {
+      const outcome = await publishTarget(post, target, { useNativeYouTubeSchedule });
+      await store.updateTargetState(post.id, target.id, {
+        status: "published",
+        publishedAt: new Date().toISOString(),
+        remotePostId: outcome.remotePostId,
+        remoteUrl: outcome.remoteUrl,
+        errorMessage: null,
+      });
+    } catch (err) {
+      await store.updateTargetState(post.id, target.id, {
+        status: "failed",
+        errorMessage: err.message,
+      });
+    }
+  }
+}
+
+async function runForegroundScheduler() {
+  if (state.schedulerBusy) return;
+  state.schedulerBusy = true;
+  try {
+    const nowMs = Date.now();
+    const posts = await store.listPosts();
+    let touched = false;
+    for (const post of posts) {
+      const due = post.targets.filter(
+        (t) => t.status === "scheduled" && new Date(t.scheduledAt).getTime() <= nowMs
+      );
+      if (!due.length) continue;
+      touched = true;
+      const dueIds = new Set(due.map((t) => t.id));
+      await executeTargets(post, (t) => dueIds.has(t.id), { useNativeYouTubeSchedule: false });
+    }
+    if (touched) await refreshAll();
+  } finally {
+    state.schedulerBusy = false;
+  }
+}
+
+async function submitPost(publishImmediately) {
+  const editId = $("edit-post-id").value;
+  const accountIds = [...state.selectedAccountIds];
+  if (!accountIds.length) {
+    showToast("Select at least one connected account", true);
+    return;
+  }
+  const rawDt = $("post-scheduled-at").value;
+  const scheduledAt = rawDt ? new Date(rawDt).toISOString() : new Date().toISOString();
+  const tags = $("post-tags").value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const payload = {
+    title: $("post-title").value.trim(),
+    caption: $("post-caption").value,
+    tags,
+    contentKind: $("post-kind").value,
+    visibility: $("post-visibility").value,
+    mediaAssetId: $("post-media-asset-id").value || null,
+    mediaUrl: $("post-media-url").value.trim() || null,
+    scheduledAt,
+    accountIds,
+  };
+
+  let post;
+  if (editId) {
+    post = await store.updatePost(editId, payload);
+    showToast("Scheduled post updated");
+  } else {
+    post = await store.createPost(payload);
+    showToast(publishImmediately ? "Publishing to selected accounts..." : "Content scheduled");
+  }
+
+  const useNativeYt = $("yt-native-schedule").checked && !publishImmediately;
+  if (publishImmediately) {
+    await executeTargets(post, () => true, { useNativeYouTubeSchedule: false });
+  } else if (useNativeYt) {
+    const ytOAuthIds = new Set();
+    for (const t of post.targets) {
+      const acc = await store.getAccount(t.accountId);
+      if (acc?.platform === "youtube" && acc.authMode !== "sandbox") ytOAuthIds.add(t.id);
+    }
+    if (ytOAuthIds.size) {
+      await executeTargets(post, (t) => ytOAuthIds.has(t.id), { useNativeYouTubeSchedule: true });
+    }
+  }
+
+  resetComposeForm();
+  await refreshAll();
+  switchTab("queue");
+}
+
+function startOAuth(platform) {
+  try {
+    const appBase = new URL(".", location.href).href.replace(/\/$/, "");
+    const url = buildOAuthPopupUrl(platform, state.settings || {}, appBase);
+    window.open(url, "_blank", "noopener,width=540,height=720");
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+async function handleOAuthPayload(payload) {
+  if (payload.error) {
+    showToast(payload.errorDescription || payload.error, true);
+    return;
+  }
+  try {
+    const linked = await completeBrowserOAuth(payload);
+    showToast(`Connected ${linked.length} ${payload.platform} account(s)`);
+    await refreshAll();
+  } catch (err) {
+    showToast(err.message, true);
+  }
+}
+
+function downloadJsonFile(filename, obj) {
+  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function wireEvents() {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+  });
+
+  document.querySelectorAll("[data-status]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll("[data-status]").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      state.postStatusFilter = chip.dataset.status;
+      renderQueue();
+    });
+  });
+
+  document.querySelectorAll("[data-acc-platform]").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      document.querySelectorAll("[data-acc-platform]").forEach((c) => c.classList.remove("active"));
+      chip.classList.add("active");
+      state.accountPlatformFilter = chip.dataset.accPlatform;
+      renderAccounts();
+    });
+  });
+
+  $("accounts-search").addEventListener("input", (e) => {
+    state.accountSearch = e.target.value;
+    renderAccounts();
+  });
+
+  $("target-search").addEventListener("input", (e) => {
+    state.targetSearch = e.target.value;
+    renderTargetPicker();
+  });
+
+  $("target-picker").addEventListener("change", (e) => {
+    if (e.target.type !== "checkbox") return;
+    if (e.target.checked) state.selectedAccountIds.add(e.target.value);
+    else state.selectedAccountIds.delete(e.target.value);
+    renderTargetPicker();
+  });
+
+  $("sel-all-accounts").addEventListener("click", () => {
+    state.accounts.forEach((a) => state.selectedAccountIds.add(a.id));
+    renderTargetPicker();
+  });
+  $("sel-yt-accounts").addEventListener("click", () => {
+    state.accounts.filter((a) => a.platform === "youtube").forEach((a) => state.selectedAccountIds.add(a.id));
+    renderTargetPicker();
+  });
+  $("sel-ig-accounts").addEventListener("click", () => {
+    state.accounts.filter((a) => a.platform === "instagram").forEach((a) => state.selectedAccountIds.add(a.id));
+    renderTargetPicker();
+  });
+  $("sel-none-accounts").addEventListener("click", () => {
+    state.selectedAccountIds.clear();
+    renderTargetPicker();
+  });
+
+  document.querySelectorAll(".preset-time").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const hrs = Number(btn.dataset.hours || 1);
+      $("post-scheduled-at").value = toLocalInputValue(new Date(Date.now() + hrs * 3600_000).toISOString());
+    });
+  });
+
+  $("media-file-input").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    $("upload-status").textContent = "Saving to device...";
+    try {
+      const saved = await store.saveMedia(file);
+      $("post-media-asset-id").value = saved.id;
+      $("upload-status").textContent = `Saved locally: ${saved.filename}`;
+      showToast("Media attached locally");
+    } catch (err) {
+      $("upload-status").textContent = "";
+      showToast(err.message, true);
+    }
+  });
+
+  $("compose-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await submitPost(false);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+  $("publish-now-compose-btn").addEventListener("click", async () => {
+    try {
+      await submitPost(true);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+  $("compose-reset-btn").addEventListener("click", resetComposeForm);
+
+  $("queue-list").addEventListener("click", async (e) => {
+    const pubId = e.target.dataset.publishId;
+    const editId = e.target.dataset.editId;
+    const delId = e.target.dataset.deletePostId;
+    try {
+      if (pubId) {
+        const post = await store.getPost(pubId);
+        if (post) {
+          await executeTargets(post, (t) => t.status === "scheduled" || t.status === "failed");
+          await refreshAll();
+          showToast("Publish completed");
+        }
+      } else if (editId) {
+        startEditPost(editId);
+      } else if (delId) {
+        await store.deletePost(delId);
+        showToast("Deleted scheduled post");
+        await refreshAll();
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $("accounts-list").addEventListener("click", async (e) => {
+    const toggleId = e.target.dataset.toggleAcc;
+    const delId = e.target.dataset.deleteAcc;
+    const reconnectPlat = e.target.dataset.reconnectPlatform;
+    try {
+      if (reconnectPlat) {
+        startOAuth(reconnectPlat);
+      } else if (toggleId) {
+        const active = e.target.dataset.nextActive === "true";
+        await store.setAccountActive(toggleId, active);
+        await refreshAll();
+      } else if (delId) {
+        await store.deleteAccount(delId);
+        state.selectedAccountIds.delete(delId);
+        showToast("Account disconnected");
+        await refreshAll();
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $("manual-account-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const token = $("acc-token").value.trim();
+      await store.upsertAccount({
+        platform: $("acc-platform").value,
+        handle: $("acc-handle").value.trim(),
+        displayName: $("acc-display").value.trim() || null,
+        accessToken: token,
+        authMode: token ? "token" : "sandbox",
+      });
+      $("manual-account-form").reset();
+      showToast("Account connected");
+      await refreshAll();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $("oauth-yt-btn").addEventListener("click", () => startOAuth("youtube"));
+  $("oauth-ig-btn").addEventListener("click", () => startOAuth("instagram"));
+
+  $("settings-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const fps = $("set-twa-fps").value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      await store.saveSettings({
+        youtubeClientId: $("set-yt-id").value.trim(),
+        instagramAppId: $("set-ig-id").value.trim(),
+        cloudinaryCloudName: $("set-cld-name").value.trim(),
+        cloudinaryUploadPreset: $("set-cld-preset").value.trim(),
+        twaPackageName: $("set-twa-pkg").value.trim() || "app.creatorstudio.twa",
+        twaSha256Fingerprints: fps,
+      });
+      showToast("Configuration saved on-device");
+      await loadSettingsAndReadiness();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  $("download-assetlinks-btn").addEventListener("click", async () => {
+    const s = await store.getSettings();
+    const fps = s.twaSha256Fingerprints?.length
+      ? s.twaSha256Fingerprints
+      : ["REPLACE_WITH_PLAY_APP_SIGNING_SHA256_FINGERPRINT"];
+    downloadJsonFile("assetlinks.json", [
+      {
+        relation: ["delegate_permission/common.handle_all_urls"],
+        target: {
+          namespace: "android_app",
+          package_name: s.twaPackageName || "app.creatorstudio.twa",
+          sha256_cert_fingerprints: fps,
+        },
+      },
+    ]);
+    showToast("Downloaded assetlinks.json — place in public/.well-known/");
+  });
+
+  $("export-backup-btn").addEventListener("click", async () => {
+    const [accounts, posts, settings] = await Promise.all([
+      store.listAccounts(),
+      store.listPosts(),
+      store.getSettings(),
+    ]);
+    downloadJsonFile("creator-studio-backup.json", {
+      exportedAt: new Date().toISOString(),
+      accounts,
+      posts,
+      settings,
+    });
+    showToast("Backup exported");
+  });
+
+  window.addEventListener("message", (ev) => {
+    if (ev.origin !== location.origin) return;
+    if (ev.data?.type === "cs-oauth-callback") handleOAuthPayload(ev.data);
+  });
+
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    state.deferredInstallPrompt = e;
+    $("install-btn").classList.remove("hidden");
+  });
+
+  $("install-btn").addEventListener("click", async () => {
+    if (!state.deferredInstallPrompt) return;
+    state.deferredInstallPrompt.prompt();
+    await state.deferredInstallPrompt.userChoice;
+    state.deferredInstallPrompt = null;
+    $("install-btn").classList.add("hidden");
+  });
+
+  window.addEventListener("online", () => $("offline-pill").classList.add("hidden"));
+  window.addEventListener("offline", () => $("offline-pill").classList.remove("hidden"));
+}
+
+async function init() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  }
+  if (!navigator.onLine) $("offline-pill").classList.remove("hidden");
+
+  $("post-scheduled-at").value = toLocalInputValue();
+  wireEvents();
+
+  const pendingOAuth = sessionStorage.getItem("cs_oauth_pending");
+  if (pendingOAuth) {
+    sessionStorage.removeItem("cs_oauth_pending");
+    try {
+      await handleOAuthPayload(JSON.parse(pendingOAuth));
+    } catch {}
+  }
+
+  const hashTab = location.hash.replace("#", "");
+  if (["queue", "compose", "calendar", "accounts", "settings"].includes(hashTab)) {
+    switchTab(hashTab);
+  }
+
+  await Promise.all([refreshAll(), loadSettingsAndReadiness()]);
+  setInterval(runForegroundScheduler, 10_000);
+}
+
+init().catch((err) => showToast(err.message, true));

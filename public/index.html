@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Zero-backend installable web app to schedule YouTube and Instagram content across unlimited accounts." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <title>Creator Studio — YouTube & Instagram Scheduler</title>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <img src="./icons/icon-192.png" alt="Creator Studio" class="brand-icon" />
+        <div>
+          <h1>Creator Studio</h1>
+          <span class="subtitle">Zero-Backend · Unlimited YT &amp; IG</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="offline-pill" class="pill pill-warn hidden">Offline Ready</span>
+        <button id="install-btn" class="btn btn-primary btn-sm hidden" type="button">Install App</button>
+      </div>
+    </header>
+
+    <nav class="desktop-nav" aria-label="Primary">
+      <button class="nav-btn active" data-tab="queue" type="button">Queue</button>
+      <button class="nav-btn" data-tab="compose" type="button">+ Schedule</button>
+      <button class="nav-btn" data-tab="calendar" type="button">Calendar</button>
+      <button class="nav-btn" data-tab="accounts" type="button">Accounts</button>
+      <button class="nav-btn" data-tab="settings" type="button">Play Store &amp; API</button>
+    </nav>
+
+    <main class="main-content">
+      <section class="stats-grid" aria-label="Overview">
+        <div class="stat-card">
+          <span class="stat-label">Connected Accounts</span>
+          <strong id="stat-accounts" class="stat-value">0</strong>
+          <span class="stat-sub" id="stat-accounts-split">0 YT · 0 IG (Unlimited)</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Scheduled</span>
+          <strong id="stat-scheduled" class="stat-value">0</strong>
+          <span class="stat-sub">Queued deliveries</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Published</span>
+          <strong id="stat-published" class="stat-value accent-ok">0</strong>
+          <span class="stat-sub">Completed posts</span>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">Failed</span>
+          <strong id="stat-failed" class="stat-value accent-err">0</strong>
+          <span class="stat-sub">Needs attention</span>
+        </div>
+      </section>
+
+      <!-- QUEUE TAB -->
+      <section id="tab-queue" class="tab-panel active">
+        <div class="section-head">
+          <h2>Content Queue</h2>
+          <div class="filter-row">
+            <button class="chip active" data-status="" type="button">All</button>
+            <button class="chip" data-status="scheduled" type="button">Scheduled</button>
+            <button class="chip" data-status="published" type="button">Published</button>
+            <button class="chip" data-status="failed" type="button">Failed</button>
+          </div>
+        </div>
+        <div id="queue-list" class="card-stack"></div>
+      </section>
+
+      <!-- COMPOSE TAB -->
+      <section id="tab-compose" class="tab-panel">
+        <div class="section-head">
+          <h2 id="compose-heading">Schedule New Content</h2>
+          <button id="compose-reset-btn" class="btn btn-ghost btn-sm hidden" type="button">Cancel Edit</button>
+        </div>
+
+        <form id="compose-form" class="panel-card form-grid">
+          <input type="hidden" id="edit-post-id" />
+
+          <div class="field full">
+            <label for="post-title">Title / Hook *</label>
+            <input id="post-title" type="text" required placeholder="e.g. Behind the scenes of our new studio" />
+          </div>
+
+          <div class="field full">
+            <label for="post-caption">Description / Caption</label>
+            <textarea id="post-caption" rows="4" placeholder="Write your YouTube description or Instagram caption..."></textarea>
+          </div>
+
+          <div class="field">
+            <label for="post-kind">Content Format</label>
+            <select id="post-kind">
+              <option value="video">YouTube Video</option>
+              <option value="short">YouTube Short</option>
+              <option value="reel">Instagram Reel</option>
+              <option value="image">Instagram Post (Image)</option>
+              <option value="story">Instagram Story</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="post-visibility">YouTube Visibility</label>
+            <select id="post-visibility">
+              <option value="public">Public</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="private">Private</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <label for="post-tags">Tags / Hashtags (comma-separated)</label>
+            <input id="post-tags" type="text" placeholder="creator, vlog, reels, shorts" />
+          </div>
+
+          <div class="field full">
+            <label>Media File (stored on-device) or Public URL</label>
+            <div class="media-box">
+              <div class="media-upload-row">
+                <input id="media-file-input" type="file" accept="video/*,image/*" />
+                <span id="upload-status" class="muted"></span>
+              </div>
+              <input id="post-media-asset-id" type="hidden" />
+              <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video/image URL (required for Instagram unless Cloudinary preset set)" />
+            </div>
+          </div>
+
+          <div class="field full">
+            <label for="post-scheduled-at">Schedule Date &amp; Time *</label>
+            <div class="schedule-row">
+              <input id="post-scheduled-at" type="datetime-local" required />
+              <button class="btn btn-ghost btn-sm preset-time" data-hours="1" type="button">+1h</button>
+              <button class="btn btn-ghost btn-sm preset-time" data-hours="24" type="button">+24h</button>
+            </div>
+            <label class="inline-check">
+              <input id="yt-native-schedule" type="checkbox" checked />
+              <span>Upload YouTube targets immediately using native YouTube <code>publishAt</code> (publishes even when phone is off)</span>
+            </label>
+          </div>
+
+          <div class="field full">
+            <div class="targets-header">
+              <label>Target Accounts (Unlimited Multi-Select) *</label>
+              <div class="target-bulk-actions">
+                <button class="btn btn-ghost btn-xs" id="sel-all-accounts" type="button">All</button>
+                <button class="btn btn-ghost btn-xs" id="sel-yt-accounts" type="button">YouTube</button>
+                <button class="btn btn-ghost btn-xs" id="sel-ig-accounts" type="button">Instagram</button>
+                <button class="btn btn-ghost btn-xs" id="sel-none-accounts" type="button">Clear</button>
+              </div>
+            </div>
+            <input id="target-search" type="search" placeholder="Filter accounts by handle or name..." />
+            <div id="target-picker" class="target-grid"></div>
+          </div>
+
+          <div class="field full form-actions">
+            <button id="save-schedule-btn" class="btn btn-primary" type="submit">Schedule Post</button>
+            <button id="publish-now-compose-btn" class="btn btn-secondary" type="button">Publish Immediately</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- CALENDAR TAB -->
+      <section id="tab-calendar" class="tab-panel">
+        <div class="section-head">
+          <h2>Schedule Calendar</h2>
+          <span class="muted">Chronological timeline across all accounts</span>
+        </div>
+        <div id="calendar-list" class="card-stack"></div>
+      </section>
+
+      <!-- ACCOUNTS TAB -->
+      <section id="tab-accounts" class="tab-panel">
+        <div class="section-head">
+          <h2>Connected Accounts <span class="badge-unlimited">Unlimited</span></h2>
+          <div class="oauth-connect-row">
+            <button id="oauth-yt-btn" class="btn btn-yt btn-sm" type="button">+ YouTube OAuth</button>
+            <button id="oauth-ig-btn" class="btn btn-ig btn-sm" type="button">+ Instagram OAuth</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>Quick Connect (Sandbox or Access Token)</h3>
+          <p class="muted">All accounts stay privately on your device in IndexedDB with zero limits. Add Sandbox accounts for testing or paste an API token.</p>
+          <form id="manual-account-form" class="form-grid compact">
+            <div class="field">
+              <label for="acc-platform">Platform</label>
+              <select id="acc-platform">
+                <option value="youtube">YouTube</option>
+                <option value="instagram">Instagram</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="acc-handle">Handle / Username *</label>
+              <input id="acc-handle" type="text" required placeholder="@mychannel" />
+            </div>
+            <div class="field">
+              <label for="acc-display">Display Name</label>
+              <input id="acc-display" type="text" placeholder="My Creator Channel" />
+            </div>
+            <div class="field">
+              <label for="acc-token">Access Token (optional)</label>
+              <input id="acc-token" type="password" placeholder="Leave blank for Sandbox mode" />
+            </div>
+            <div class="field full">
+              <button class="btn btn-primary btn-sm" type="submit">Connect Account</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="accounts-toolbar">
+          <input id="accounts-search" type="search" placeholder="Search connected accounts..." />
+          <div class="filter-row">
+            <button class="chip active" data-acc-platform="" type="button">All</button>
+            <button class="chip" data-acc-platform="youtube" type="button">YouTube</button>
+            <button class="chip" data-acc-platform="instagram" type="button">Instagram</button>
+          </div>
+        </div>
+        <div id="accounts-list" class="card-stack"></div>
+      </section>
+
+      <!-- SETTINGS & PLAY STORE TAB -->
+      <section id="tab-settings" class="tab-panel">
+        <div class="section-head">
+          <h2>OAuth &amp; Google Play Store Readiness</h2>
+        </div>
+
+        <div id="pwa-readiness-card" class="panel-card"></div>
+
+        <form id="settings-form" class="panel-card form-grid">
+          <h3 class="full">Client-Side OAuth &amp; Media Host Configuration</h3>
+
+          <div class="field">
+            <label for="set-yt-id">Google / YouTube OAuth Client ID</label>
+            <input id="set-yt-id" type="text" placeholder="xxx.apps.googleusercontent.com" />
+            <small class="muted">Authorized JS Origin: <code class="origin-preview"></code> · Redirect URI: <code class="callback-preview"></code></small>
+          </div>
+          <div class="field">
+            <label for="set-ig-id">Meta / Instagram App ID</label>
+            <input id="set-ig-id" type="text" placeholder="Meta App ID" />
+            <small class="muted">Valid OAuth Redirect URI: <code class="callback-preview"></code></small>
+          </div>
+
+          <div class="field">
+            <label for="set-cld-name">Cloudinary Cloud Name (optional, for local IG files)</label>
+            <input id="set-cld-name" type="text" placeholder="your-cloud-name" />
+          </div>
+          <div class="field">
+            <label for="set-cld-preset">Cloudinary Unsigned Upload Preset (optional)</label>
+            <input id="set-cld-preset" type="text" placeholder="unsigned_preset" />
+          </div>
+
+          <div class="field">
+            <label for="set-twa-pkg">Android Play Store Package Name</label>
+            <input id="set-twa-pkg" type="text" placeholder="app.creatorstudio.twa" />
+          </div>
+          <div class="field">
+            <label for="set-twa-fps">Play App Signing SHA-256 Fingerprints (comma-separated)</label>
+            <input id="set-twa-fps" type="text" placeholder="AA:BB:CC:..." />
+          </div>
+
+          <div class="field full form-actions">
+            <button class="btn btn-primary" type="submit">Save Configuration</button>
+            <button id="download-assetlinks-btn" class="btn btn-secondary" type="button">Download assetlinks.json</button>
+            <button id="export-backup-btn" class="btn btn-ghost" type="button">Export JSON Backup</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <nav class="mobile-nav" aria-label="Mobile Navigation">
+      <button class="nav-btn active" data-tab="queue" type="button">Queue</button>
+      <button class="nav-btn" data-tab="compose" type="button">Compose</button>
+      <button class="nav-btn" data-tab="calendar" type="button">Calendar</button>
+      <button class="nav-btn" data-tab="accounts" type="button">Accounts</button>
+      <button class="nav-btn" data-tab="settings" type="button">Play Store</button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script src="./app.js" type="module"></script>
+</body>
+</html>

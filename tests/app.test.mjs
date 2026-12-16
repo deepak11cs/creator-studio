@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+
+import { normalizeAccountInput, buildScheduledPostRecord } from "../public/db.js";
+import { buildOAuthPopupUrl, isTokenExpired } from "../public/oauth.js";
+import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
+
+const publicDir = path.resolve(import.meta.dirname, "../public");
+
+test("supports unlimited YouTube and Instagram account normalization", () => {
+  const accounts = [];
+  for (let i = 0; i < 30; i++) {
+    accounts.push(
+      normalizeAccountInput({
+        platform: i % 2 === 0 ? "youtube" : "instagram",
+        handle: `creator_${i}`,
+      })
+    );
+  }
+  assert.equal(accounts.length, 30);
+  assert.equal(accounts[1].handle, "@creator_1");
+  assert.equal(accounts[0].handle, "creator_0");
+  assert.equal(accounts[0].authMode, "sandbox");
+});
+
+test("builds multi-account scheduled post targeting all selected accounts", () => {
+  const accounts = [
+    normalizeAccountInput({ id: "acc-yt", platform: "youtube", handle: "yt_main" }),
+    normalizeAccountInput({ id: "acc-ig1", platform: "instagram", handle: "ig_brand" }),
+    normalizeAccountInput({ id: "acc-ig2", platform: "instagram", handle: "ig_clips" }),
+  ];
+
+  const post = buildScheduledPostRecord(
+    {
+      title: "Multi-Account Launch",
+      caption: "Live now",
+      tags: ["launch", "#creators"],
+      contentKind: "reel",
+      scheduledAt: "2030-05-01T10:00:00.000Z",
+      accountIds: ["acc-yt", "acc-ig1", "acc-ig2"],
+    },
+    accounts
+  );
+
+  assert.equal(post.targets.length, 3);
+  assert.deepEqual(
+    post.targets.map((t) => t.accountHandle),
+    ["yt_main", "@ig_brand", "@ig_clips"]
+  );
+  assert.ok(post.targets.every((t) => t.status === "scheduled"));
+});
+
+test("builds YouTube native publishAt metadata for future scheduled uploads", () => {
+  const futureIso = new Date(Date.now() + 7200_000).toISOString();
+  const meta = buildYouTubeMetadata(
+    {
+      title: "Scheduled Video",
+      caption: "Hello world",
+      tags: ["vlog", "studio"],
+      visibility: "public",
+      scheduledAt: futureIso,
+    },
+    true
+  );
+
+  assert.equal(meta.status.privacyStatus, "private");
+  assert.equal(meta.status.publishAt, futureIso);
+  assert.equal(buildHashtagCaption("Hello", ["one", "#two"]), "Hello\n\n#one #two");
+});
+
+test("builds Google and Meta multi-account OAuth URLs without client_secret", () => {
+  const mem = new Map();
+  globalThis.sessionStorage = {
+    setItem: (k, v) => mem.set(k, v),
+    getItem: (k) => mem.get(k) ?? null,
+    removeItem: (k) => mem.delete(k),
+  };
+
+  const ytUrl = buildOAuthPopupUrl("youtube", { youtubeClientId: "yt-client-123" }, "https://studio.example.com");
+  assert.match(ytUrl, /accounts\.google\.com\/o\/oauth2\/v2\/auth/);
+  assert.match(ytUrl, /prompt=consent\+select_account/);
+  assert.match(ytUrl, /response_type=token/);
+
+  const igUrl = buildOAuthPopupUrl("instagram", { instagramAppId: "meta-app-999" }, "https://studio.example.com");
+  assert.match(igUrl, /facebook\.com\/v21\.0\/dialog\/oauth/);
+  assert.match(igUrl, /auth_type=reauthenticate/);
+
+  assert.equal(
+    isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() - 1000).toISOString() }),
+    true
+  );
+});
+
+test("validates PWA manifest, service worker, icons, and Play Store assetlinks.json", () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(publicDir, "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.display, "standalone");
+  assert.ok(manifest.icons.some((i) => i.sizes === "192x192"));
+  assert.ok(manifest.icons.some((i) => i.sizes === "512x512" && i.purpose === "maskable"));
+
+  for (const icon of ["icon-192.png", "icon-512.png", "icon-maskable-512.png"]) {
+    const stat = fs.statSync(path.join(publicDir, "icons", icon));
+    assert.ok(stat.size > 1000, `${icon} should be non-empty PNG`);
+  }
+
+  const assetlinks = JSON.parse(
+    fs.readFileSync(path.join(publicDir, ".well-known", "assetlinks.json"), "utf8")
+  );
+  assert.equal(assetlinks[0].target.namespace, "android_app");
+  assert.ok(fs.existsSync(path.join(publicDir, "sw.js")));
+  assert.ok(fs.existsSync(path.join(publicDir, "oauth-callback.html")));
+});
