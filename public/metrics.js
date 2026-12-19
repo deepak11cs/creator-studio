@@ -376,3 +376,88 @@ export async function fetchAllChannelPlaylists(accountId = "all") {
 
   return playlists;
 }
+
+export async function fetchYouTubeVideoDetails(accountId, videoId) {
+  const acc = await store.getAccountWithSecret(accountId);
+  if (!acc) throw new Error("Connected channel not found");
+  if (isTokenExpired(acc) || !acc.accessToken) {
+    throw new Error("Google OAuth token expired — reconnect this channel first");
+  }
+  const res = await fetch(
+    `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status,statistics&id=${encodeURIComponent(videoId)}`,
+    { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+  );
+  if (res.status === 401) {
+    await markAccountTokenExpired(acc);
+    throw new Error("Google OAuth token expired — reconnect this channel first");
+  }
+  const data = await res.json();
+  const item = data.items?.[0];
+  if (!res.ok || !item) {
+    throw new Error(data?.error?.message || "Failed to load YouTube video details");
+  }
+  const thumbs = item.snippet?.thumbnails || {};
+  return {
+    id: item.id,
+    accountId: acc.id,
+    accountHandle: acc.handle,
+    title: item.snippet?.title || "",
+    description: item.snippet?.description || "",
+    tags: item.snippet?.tags || [],
+    categoryId: String(item.snippet?.categoryId || "27"),
+    durationIso: item.contentDetails?.duration || "PT0S",
+    captionEnabled: item.contentDetails?.caption === "true",
+    hasCustomThumbnail: Boolean(item.contentDetails?.hasCustomThumbnail),
+    privacyStatus: item.status?.privacyStatus || "public",
+    thumbnailUrl: thumbs.maxres?.url || thumbs.high?.url || thumbs.medium?.url || "",
+    views: Number(item.statistics?.viewCount || 0),
+    likes: Number(item.statistics?.likeCount || 0),
+    comments: Number(item.statistics?.commentCount || 0),
+  };
+}
+
+export async function fetchPlaylistsWithMembership(accountId) {
+  const acc = await store.getAccountWithSecret(accountId);
+  if (!acc || isTokenExpired(acc) || !acc.accessToken) return { playlists: [], videoPlaylistsMap: {} };
+
+  const res = await fetch(
+    "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25",
+    { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+  );
+  if (res.status === 401) {
+    await markAccountTokenExpired(acc);
+    return { playlists: [], videoPlaylistsMap: {} };
+  }
+  if (!res.ok) return { playlists: [], videoPlaylistsMap: {} };
+  const data = await res.json();
+
+  const playlists = (data.items || []).map((item) => ({
+    id: item.id,
+    title: item.snippet?.title || "Untitled Playlist",
+    url: `https://www.youtube.com/playlist?list=${item.id}`,
+    itemCount: Number(item.contentDetails?.itemCount || 0),
+    accountId: acc.id,
+  }));
+
+  const videoPlaylistsMap = {};
+  await Promise.all(
+    playlists.map(async (pl) => {
+      try {
+        const piRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${encodeURIComponent(pl.id)}`,
+          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+        );
+        if (!piRes.ok) return;
+        const piData = await piRes.json();
+        for (const it of piData.items || []) {
+          const vid = it.contentDetails?.videoId;
+          if (!vid) continue;
+          if (!videoPlaylistsMap[vid]) videoPlaylistsMap[vid] = [];
+          videoPlaylistsMap[vid].push(pl);
+        }
+      } catch {}
+    })
+  );
+
+  return { playlists, videoPlaylistsMap };
+}

@@ -1,3 +1,97 @@
+export function parseIsoDurationToSeconds(iso) {
+  const m = String(iso || "").match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
+  if (!m) return 0;
+  return Number(m[1] || 0) * 3600 + Number(m[2] || 0) * 60 + Number(m[3] || 0);
+}
+
+export function analyzePublishedVideoAudit({
+  title = "",
+  description = "",
+  tags = [],
+  categoryId = "27",
+  durationIso = "",
+  durationSec = 0,
+  captionEnabled = false,
+  views = 0,
+  likes = 0,
+  comments = 0,
+  memberPlaylists = [],
+  hasCustomThumbnail = false,
+} = {}) {
+  const dur = Number(durationSec || parseIsoDurationToSeconds(durationIso) || 0);
+  const v = Number(views || 0);
+  const l = Number(likes || 0);
+  const c = Number(comments || 0);
+  const likeRatePct = v > 0 ? Number(((l / v) * 100).toFixed(2)) : 0;
+  const commentRatePct = v > 0 ? Number(((c / v) * 100).toFixed(2)) : 0;
+
+  const suggestions = [];
+  const cleanTitle = String(title || "").trim();
+  if (/^(?:EP|Episode|Part)\s*[-#:]?\s*\d+/i.test(cleanTitle)) {
+    suggestions.push("Title starts with an episode number (truncated on mobile) — move the curiosity hook first and EP number to the end.");
+  }
+  if (cleanTitle.includes("#")) {
+    suggestions.push("Remove inline #hashtags from the video title so keywords stay clean; place hashtags at the bottom of the description.");
+  }
+  if (cleanTitle.length > 75) {
+    suggestions.push(`Title is ${cleanTitle.length} chars (>75) — tighten the core hook under 70 chars so mobile viewers read it fully.`);
+  }
+  if (String(categoryId || "22") === "22") {
+    suggestions.push("Category is set to People & Blogs (22) — switch to Education (27) or Science & Tech (28) for targeted Search/Suggested ranking.");
+  }
+
+  const missingPlaylists = (memberPlaylists || []).filter(
+    (pl) => pl?.url && !String(description || "").includes(pl.url)
+  );
+  if (missingPlaylists.length) {
+    suggestions.push(
+      `This video is in ${missingPlaylists.length} playlist(s) (${missingPlaylists.map((p) => p.title).join(", ")}) missing from its description — auto-attach them to boost session watch time.`
+    );
+  } else if (!/playlist\?list=/i.test(String(description || ""))) {
+    suggestions.push("No playlist link found in description — select and attach a Series/Topic playlist so viewers watch multiple episodes.");
+  }
+
+  if ((tags || []).length < 5) {
+    suggestions.push(`Only ${(tags || []).length} search tags set — generate 8-12 specific multi-word search phrases.`);
+  }
+  if (!/\?/.test(String(description || ""))) {
+    suggestions.push("No discussion question (?) in description — add an A/B question to spark viewer comments and engagement signals.");
+  }
+  if (!captionEnabled) {
+    suggestions.push("No caption track detected — attach the local video file below to run Whisper AI and upload .srt captions.");
+  }
+  if (!hasCustomThumbnail) {
+    suggestions.push("Use Custom Thumbnail Creator below to upload a high-contrast 1280x720 thumbnail tailored to your category.");
+  }
+  if (dur > 59 && dur <= 105) {
+    suggestions.push(`Video length (${dur}s) sits between <=58s Shorts and longer deep-dive VODs — ensure high-contrast packaging & playlist links to pull session watch time.`);
+  }
+  if (v >= 20 && likeRatePct < 2) {
+    suggestions.push(`Like-to-view ratio is ${likeRatePct}% (low passive engagement) — refresh thumbnail contrast + pin a debate question in comments.`);
+  }
+
+  const checksTotal = 7;
+  let passed = 0;
+  if (!/^(?:EP|Episode)\s*[-#:]?\s*\d+/i.test(cleanTitle) && !cleanTitle.includes("#") && cleanTitle.length <= 75) passed++;
+  if (String(categoryId || "22") !== "22") passed++;
+  if ((missingPlaylists.length === 0 && memberPlaylists.length > 0) || /playlist\?list=/i.test(String(description || ""))) passed++;
+  if ((tags || []).length >= 5) passed++;
+  if (/\?/.test(String(description || ""))) passed++;
+  if (captionEnabled) passed++;
+  if (hasCustomThumbnail) passed++;
+
+  return {
+    durationSec: dur,
+    likeRatePct,
+    commentRatePct,
+    missingPlaylists,
+    healthScore: Math.round((passed / checksTotal) * 100),
+    passedChecks: passed,
+    totalChecks: checksTotal,
+    suggestions,
+  };
+}
+
 export function estimateAnalysisDuration({
   fileSizeBytes = 0,
   durationSec = 60,

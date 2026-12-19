@@ -442,11 +442,12 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   padding: 0;
   background: transparent;
   color: var(--text);
-  max-width: 480px;
-  width: calc(100% - 24px);
+  max-width: 740px;
+  width: calc(100% - 20px);
+  max-height: 90vh;
 }
 .modal-dialog::backdrop {
-  background: rgba(5, 7, 11, 0.78);
+  background: rgba(5, 7, 11, 0.82);
   backdrop-filter: blur(4px);
 }
 .modal-card {
@@ -454,6 +455,11 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 18px;
+  max-height: 88vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .seo-footer {

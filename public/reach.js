@@ -601,6 +601,25 @@ export function extractSearchTags(title, existingTags = [], contentKind = "video
   return out;
 }
 
+export function appendPlaylistsToDescription(caption = "", playlists = []) {
+  const clean = (playlists || [])
+    .map((p) => ({
+      title: String(p?.title || "Series Playlist").trim(),
+      url: String(p?.url || (p?.id ? `https://www.youtube.com/playlist?list=${p.id}` : "")).trim(),
+    }))
+    .filter((p) => p.url);
+  let body = String(caption || "").trim();
+  if (!clean.length) return body;
+
+  const missing = clean.filter((p) => !body.includes(p.url));
+  if (!missing.length) return body;
+
+  const lines = missing.map((p) => `• ${p.title}: ${p.url}`).join("\n");
+  const header = clean.length > 1 || /playlist/i.test(body) ? "Watch the full playlists:" : "Watch the full playlist:";
+  const block = `${header}\n${lines}`;
+  return body ? `${body}\n\n${block}` : block;
+}
+
 export function generateOptimalMetadata({
   title,
   caption = "",
@@ -609,6 +628,7 @@ export function generateOptimalMetadata({
   contentKind = "video",
   playlistUrl = "",
   playlistTitle = "",
+  playlists = [],
   transcriptText = "",
 } = {}) {
   const optimizedTitle = optimizeTitleHook(title);
@@ -640,10 +660,11 @@ export function generateOptimalMetadata({
       : `${coreTopic} — clear breakdown in ${contentKind === "short" ? "under 60 seconds" : "plain English"}.\n\nKey takeaways:\n• Core problem & real-world trade-offs\n• Practical implementation patterns`;
   }
 
-  if (playlistUrl && !body.includes(playlistUrl)) {
-    const label = playlistTitle ? `${playlistTitle}` : "Series Playlist";
-    body += `\n\nWatch the full playlist:\n• ${label}: ${playlistUrl}`;
+  const normalizedPlaylists = [...(playlists || [])];
+  if (playlistUrl && !normalizedPlaylists.some((p) => p?.url === playlistUrl)) {
+    normalizedPlaylists.push({ title: playlistTitle || "Series Playlist", url: playlistUrl });
   }
+  body = appendPlaylistsToDescription(body, normalizedPlaylists);
 
   if (!/\?\s*$/m.test(body) && !/Question:/i.test(body)) {
     body += `\n\nQuestion: Which detail of ${coreTopic} would you like unpacked next in a deeper breakdown?`;

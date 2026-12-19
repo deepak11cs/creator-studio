@@ -179,6 +179,29 @@ async function resolveUploadBlob(post) {
   throw new Error("YouTube upload requires an attached media file or media URL");
 }
 
+async function postUploadAssets({
+  videoId,
+  thumbnailDataUrl = "",
+  playlistIds = [],
+  captionSrt = "",
+  accessToken,
+}) {
+  const warnings = [];
+  if (thumbnailDataUrl) {
+    const thumbRes = await uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken);
+    if (!thumbRes.ok && thumbRes.warning) warnings.push(thumbRes.warning);
+  }
+  for (const pid of [...new Set((playlistIds || []).filter(Boolean))]) {
+    const plRes = await addVideoToYouTubePlaylist(videoId, pid, accessToken);
+    if (!plRes.ok && plRes.warning) warnings.push(plRes.warning);
+  }
+  if (captionSrt) {
+    const capRes = await uploadYouTubeCaption(videoId, captionSrt, accessToken);
+    if (!capRes.ok && capRes.warning) warnings.push(capRes.warning);
+  }
+  return warnings;
+}
+
 export async function publishTarget(post, target, { useNativeYouTubeSchedule = false } = {}) {
   const account = await store.getAccountWithSecret(target.accountId);
   if (!account) throw new Error("Connected channel no longer exists");
@@ -231,27 +254,70 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
     throw new Error(uploaded?.error?.message || "YouTube video upload failed");
   }
 
-  const warnings = [];
-  if (post.thumbnailDataUrl) {
-    const thumbRes = await uploadYouTubeThumbnail(uploaded.id, post.thumbnailDataUrl, account.accessToken);
-    if (!thumbRes.ok && thumbRes.warning) warnings.push(thumbRes.warning);
-  }
   const targetPlaylistId =
     String(post.playlistId || "").trim() || extractPlaylistId(post.playlistUrl);
-  if (targetPlaylistId) {
-    const plRes = await addVideoToYouTubePlaylist(uploaded.id, targetPlaylistId, account.accessToken);
-    if (!plRes.ok && plRes.warning) warnings.push(plRes.warning);
-  }
-  if (post.captionSrt) {
-    const capRes = await uploadYouTubeCaption(uploaded.id, post.captionSrt, account.accessToken);
-    if (!capRes.ok && capRes.warning) warnings.push(capRes.warning);
-  }
+  const warnings = await postUploadAssets({
+    videoId: uploaded.id,
+    thumbnailDataUrl: post.thumbnailDataUrl || "",
+    playlistIds: targetPlaylistId ? [targetPlaylistId] : [],
+    captionSrt: post.captionSrt || "",
+    accessToken: account.accessToken,
+  });
 
   return {
     remotePostId: uploaded.id,
     remoteUrl: `https://youtube.com/watch?v=${uploaded.id}`,
     warning: warnings.join("; ") || null,
   };
+}
+
+export async function updateLiveYouTubeVideo({
+  accountId,
+  videoId,
+  title,
+  description,
+  tags = [],
+  categoryId = "27",
+  thumbnailDataUrl = "",
+  addPlaylistIds = [],
+  captionSrt = "",
+}) {
+  const account = await store.getAccountWithSecret(accountId);
+  if (!account) throw new Error("Connected channel no longer exists");
+  if (isTokenExpired(account) || !account.accessToken) {
+    throw new Error("Google OAuth token expired — reconnect this channel first");
+  }
+
+  const res = await fetch("https://www.googleapis.com/youtube/v3/videos?part=snippet", {
+    method: "PUT",
+    headers: {
+      Authorization: `Bearer ${account.accessToken}`,
+      "Content-Type": "application/json; charset=UTF-8",
+    },
+    body: JSON.stringify({
+      id: videoId,
+      snippet: {
+        title: String(title || "").trim(),
+        description: String(description || ""),
+        tags: (tags || []).map((t) => String(t).replace(/^#+/, "").trim()).filter(Boolean),
+        categoryId: String(categoryId || "27"),
+      },
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error?.message || `YouTube video update failed (HTTP ${res.status})`);
+  }
+
+  const warnings = await postUploadAssets({
+    videoId,
+    thumbnailDataUrl,
+    playlistIds: addPlaylistIds,
+    captionSrt,
+    accessToken: account.accessToken,
+  });
+
+  return { ok: true, video: data, warning: warnings.join("; ") || null };
 }
 
 export function extractPlaylistId(raw) {

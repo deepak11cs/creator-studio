@@ -36,6 +36,7 @@ import {
   THUMBNAIL_STYLES,
   THUMBNAIL_THEMES,
   NICHE_PRESETS,
+  appendPlaylistsToDescription,
   buildPreUploadActionPlan,
   evaluateReachScore,
   extractThumbnailPunchline,
@@ -45,9 +46,11 @@ import {
   splitTitleForThumbnail,
 } from "../public/reach.js";
 import {
+  analyzePublishedVideoAudit,
   buildAnalysisSuggestions,
   chunksToSrt,
   estimateAnalysisDuration,
+  parseIsoDurationToSeconds,
   scoreVoiceAndAudioMetrics,
 } from "../public/analyzer.js";
 
@@ -311,7 +314,8 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.17.1");
+  assert.equal(ver.version, "0.18.0");
+  assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);
@@ -472,4 +476,47 @@ test("separates on-time due schedules from past-schedule offline overdue posts",
   assert.equal(dueNow[0].post.id, "on-time");
   assert.equal(overdue.length, 1);
   assert.equal(overdue[0].post.id, "missed");
+});
+
+test("audits live uploaded videos, attaches multiple member playlists, and suggests audience fixes", () => {
+  assert.equal(parseIsoDurationToSeconds("PT1M22S"), 82);
+
+  const memberPlaylists = [
+    { id: "PL_SERIES", title: "Full Series", url: "https://www.youtube.com/playlist?list=PL_SERIES" },
+    { id: "PL_MOD2", title: "Module 2", url: "https://www.youtube.com/playlist?list=PL_MOD2" },
+  ];
+  const audit = analyzePublishedVideoAudit({
+    title: "EP -17 | API Gateway #shorts",
+    description: "Quick summary.",
+    tags: ["api"],
+    categoryId: "22",
+    durationIso: "PT1M22S",
+    captionEnabled: false,
+    views: 200,
+    likes: 2,
+    comments: 0,
+    memberPlaylists,
+    hasCustomThumbnail: false,
+  });
+
+  assert.equal(audit.missingPlaylists.length, 2);
+  assert.ok(audit.suggestions.some((s) => /episode number/i.test(s)));
+  assert.ok(audit.suggestions.some((s) => /People & Blogs/i.test(s)));
+  assert.ok(audit.suggestions.some((s) => /2 playlist\(s\)/i.test(s)));
+
+  const opt = generateOptimalMetadata({
+    title: "EP -17 | API Gateway #shorts",
+    caption: "Quick summary.",
+    tags: ["api"],
+    categoryId: "22",
+    playlists: memberPlaylists,
+  });
+  assert.equal(opt.title, "API Gateway | EP 17");
+  assert.equal(opt.categoryId, "27");
+  assert.match(opt.caption, /list=PL_SERIES/);
+  assert.match(opt.caption, /list=PL_MOD2/);
+
+  const multiDesc = appendPlaylistsToDescription("Hello", memberPlaylists);
+  assert.match(multiDesc, /PL_SERIES/);
+  assert.match(multiDesc, /PL_MOD2/);
 });

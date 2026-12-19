@@ -4,13 +4,15 @@ import {
   completeBrowserOAuth,
   isTokenExpired,
 } from "./oauth.js";
-import { publishTarget, extractPlaylistId } from "./publishers.js";
+import { publishTarget, updateLiveYouTubeVideo, extractPlaylistId } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 import {
   aggregateAudienceMetrics,
   buildSevenDayCadence,
   buildTopContentSeries,
   fetchAllChannelPlaylists,
+  fetchPlaylistsWithMembership,
+  fetchYouTubeVideoDetails,
   filterPostsByAccount,
   formatCompactNumber,
   paginateList,
@@ -31,12 +33,13 @@ import {
   getNichePreset,
 } from "./reach.js";
 import {
+  analyzePublishedVideoAudit,
   analyzeVideoLocally,
   estimateAnalysisDuration,
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.17.1";
+const APP_VERSION = "0.18.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -62,7 +65,42 @@ const state = {
   lastAnalysis: null,
   transcriptText: "",
   notifiedOverdueKey: "",
+  opt: {
+    videoId: "",
+    accountId: "",
+    videoData: null,
+    playlists: [],
+    memberPlaylistIds: new Set(),
+    selectedPlaylistIds: new Set(),
+    localBlob: null,
+    localAnalysis: null,
+    transcriptText: "",
+  },
 };
+
+function resizeImageFileTo1280x720(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1280;
+        canvas.height = 720;
+        const ctx = canvas.getContext("2d");
+        const scale = Math.max(1280 / img.width, 720 / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (1280 - w) / 2, (720 - h) / 2, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.9));
+      };
+      img.onerror = () => reject(new Error("Could not decode selected image"));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error("Failed to read image file"));
+    reader.readAsDataURL(file);
+  });
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -587,6 +625,7 @@ function renderQueue() {
           (t) => t.status === "scheduled" && new Date(t.scheduledAt).getTime() <= Date.now()
         );
         const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
+        const firstRemoteTarget = p.targets.find((t) => t.remotePostId);
         return `
         <article class="post-card">
           <div class="card-top">
@@ -598,6 +637,7 @@ function renderQueue() {
               ${isOverdue ? `<span class="pill pill-err">Past Schedule</span>` : ""}
               ${p.thumbnailDataUrl ? `<span class="pill pill-ok">1280×720 Thumb</span>` : ""}
               ${p.playlistUrl || p.playlistId ? `<span class="pill">Playlist</span>` : ""}
+              ${firstRemoteTarget ? `<button class="btn btn-secondary btn-xs" data-opt-vid="${escapeHtml(firstRemoteTarget.remotePostId)}" data-opt-acc="${escapeHtml(firstRemoteTarget.accountId)}" type="button">Analyze &amp; Optimize</button>` : ""}
               ${canPublish ? `<button class="btn btn-primary btn-xs" data-publish-id="${escapeHtml(p.id)}" type="button">${isOverdue ? "Post Now" : "Publish Now"}</button>` : ""}
               ${isOverdue ? `<button class="btn btn-secondary btn-xs" data-reschedule-id="${escapeHtml(p.id)}" type="button">Reschedule</button>` : ""}
               <button class="btn btn-secondary btn-xs" data-duplicate-id="${escapeHtml(p.id)}" type="button">Duplicate</button>
@@ -775,9 +815,13 @@ function renderMetrics() {
 
   const postRoot = $("metrics-posts-list");
   const contentRows = [];
+  const seenVideoIds = new Set();
   for (const a of scopedAccounts) {
     for (const item of a.recentItems || []) {
+      if (item.id) seenVideoIds.add(item.id);
       contentRows.push({
+        videoId: item.id || "",
+        accountId: a.id,
         title: item.title,
         subtitle: `YOUTUBE ${a.handle}`,
         views: item.views || 0,
@@ -790,8 +834,12 @@ function renderMetrics() {
   for (const p of filterPostsByAccount(state.posts, accountId)) {
     for (const t of p.targets || []) {
       if (t.status === "published") {
+        if (t.remotePostId && seenVideoIds.has(t.remotePostId)) continue;
+        if (t.remotePostId) seenVideoIds.add(t.remotePostId);
         const m = t.metrics || {};
         contentRows.push({
+          videoId: t.remotePostId || "",
+          accountId: t.accountId,
           title: p.title,
           subtitle: `YOUTUBE ${t.accountHandle} (Scheduled)`,
           views: m.views || 0,
@@ -820,6 +868,7 @@ function renderMetrics() {
                 <span class="pill">${escapeHtml(formatCompactNumber(row.views))} views</span>
                 <span class="pill pill-ok">${escapeHtml(formatCompactNumber(row.likes))} likes</span>
                 <span class="pill">${escapeHtml(formatCompactNumber(row.comments))} comments</span>
+                ${row.videoId ? `<button class="btn btn-primary btn-xs" data-opt-vid="${escapeHtml(row.videoId)}" data-opt-acc="${escapeHtml(row.accountId)}" type="button">Analyze &amp; Optimize</button>` : ""}
               </div>
             </div>
           </div>
@@ -1193,6 +1242,176 @@ async function syncMetricsNow() {
   }
 }
 
+function setOptimizerThumbnail(dataUrl) {
+  const clean = String(dataUrl || "").trim();
+  $("opt-thumbnail-data").value = clean;
+  const wrap = $("opt-thumb-previews");
+  const img = $("opt-thumb-preview");
+  const squint = $("opt-thumb-squint");
+  const clearBtn = $("opt-clear-thumb-btn");
+  if (clean) {
+    img.src = clean;
+    if (squint) squint.src = clean;
+    wrap?.classList.remove("hidden");
+    clearBtn?.classList.remove("hidden");
+  } else {
+    img.removeAttribute("src");
+    squint?.removeAttribute("src");
+    wrap?.classList.add("hidden");
+    clearBtn?.classList.add("hidden");
+  }
+}
+
+async function generateOptimizerThumbnail() {
+  const title = $("opt-title").value.trim() || state.opt.videoData?.title || "YouTube Video";
+  const dataUrl = await generateCustomThumbnailDataUrl({
+    title,
+    hookText: $("opt-thumb-hook")?.value.trim() || "",
+    badge: $("opt-thumb-badge")?.value.trim() || "",
+    style: $("opt-thumb-style")?.value || "proof-card",
+    theme: $("opt-thumb-theme")?.value || "indigo",
+    categoryId: $("opt-category")?.value || "27",
+    contentKind: "video",
+    frameDataUrl: state.opt.localAnalysis?.bestFrameDataUrl || "",
+  });
+  setOptimizerThumbnail(dataUrl);
+  return dataUrl;
+}
+
+function renderOptimizerPlaylistsGrid() {
+  const grid = $("opt-playlists-grid");
+  if (!grid) return;
+  if (!state.opt.playlists.length) {
+    grid.innerHTML = `<div class="muted" style="font-size:0.78rem">No playlists found on this channel yet.</div>`;
+    return;
+  }
+  grid.innerHTML = state.opt.playlists
+    .map((pl) => {
+      const checked = state.opt.selectedPlaylistIds.has(pl.id);
+      const isMember = state.opt.memberPlaylistIds.has(pl.id);
+      return `
+        <label class="target-option ${checked ? "selected" : ""}">
+          <input type="checkbox" value="${escapeHtml(pl.id)}" ${checked ? "checked" : ""} />
+          <div>
+            <div style="font-weight:600;font-size:0.82rem">${escapeHtml(pl.title)}</div>
+            <div class="muted" style="font-size:0.72rem">${pl.itemCount} videos${isMember ? " · In Playlist ✓" : ""}</div>
+          </div>
+        </label>
+      `;
+    })
+    .join("");
+}
+
+function refreshOptimizerAudit() {
+  const v = state.opt.videoData || {};
+  const memberPlaylists = state.opt.playlists.filter((p) => state.opt.selectedPlaylistIds.has(p.id));
+  const audit = analyzePublishedVideoAudit({
+    title: $("opt-title").value,
+    description: $("opt-description").value,
+    tags: $("opt-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+    categoryId: $("opt-category").value,
+    durationIso: v.durationIso || "",
+    captionEnabled: v.captionEnabled || Boolean($("opt-caption-srt")?.value.trim()),
+    views: v.views || 0,
+    likes: v.likes || 0,
+    comments: v.comments || 0,
+    memberPlaylists,
+    hasCustomThumbnail: Boolean($("opt-thumbnail-data")?.value) || Boolean(v.hasCustomThumbnail),
+  });
+
+  const pill = $("opt-health-pill");
+  if (pill) {
+    pill.textContent = `Reach Score: ${audit.healthScore}% (${audit.passedChecks}/${audit.totalChecks})`;
+    pill.className = `pill ${audit.healthScore >= 80 ? "pill-ok" : audit.healthScore >= 50 ? "pill-warn" : "pill-err"}`;
+  }
+
+  const row = $("opt-metrics-row");
+  if (row) {
+    const stats = [
+      { label: "Duration", val: `${audit.durationSec}s` },
+      { label: "Like / View", val: `${audit.likeRatePct}%` },
+      { label: "Captions", val: v.captionEnabled || $("opt-caption-srt")?.value.trim() ? "Yes" : "Missing" },
+      { label: "Member Playlists", val: `${state.opt.memberPlaylistIds.size} detected` },
+    ];
+    row.innerHTML = stats
+      .map((s) => `<div class="ai-stat"><span class="muted">${escapeHtml(s.label)}</span><strong>${escapeHtml(s.val)}</strong></div>`)
+      .join("");
+  }
+
+  const combinedSuggestions = [
+    ...audit.suggestions,
+    ...(state.opt.localAnalysis?.suggestions || []),
+  ];
+  $("opt-suggestions-list").innerHTML = combinedSuggestions.length
+    ? combinedSuggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")
+    : `<li>All metadata, thumbnail, category, and playlist checks look strong.</li>`;
+}
+
+function closeVideoOptimizer() {
+  const dlg = $("video-optimizer-dialog");
+  if (typeof dlg?.close === "function" && dlg.open) dlg.close();
+  else dlg?.removeAttribute("open");
+}
+
+async function openVideoOptimizer(accountId, videoId) {
+  const dlg = $("video-optimizer-dialog");
+  if (!dlg) return;
+  state.opt = {
+    videoId,
+    accountId,
+    videoData: null,
+    playlists: [],
+    memberPlaylistIds: new Set(),
+    selectedPlaylistIds: new Set(),
+    localBlob: null,
+    localAnalysis: null,
+    transcriptText: "",
+  };
+  $("opt-modal-sub").textContent = "Loading live YouTube metadata & checking playlists...";
+  $("opt-thumbnail-data").value = "";
+  setOptimizerThumbnail("");
+  $("opt-thumb-hook").value = "";
+  $("opt-thumb-badge").value = "";
+  $("opt-caption-srt").value = "";
+  $("opt-caption-srt").classList.add("hidden");
+  $("opt-local-video-input").value = "";
+  $("opt-analyze-voice-btn").classList.add("hidden");
+  $("opt-transcribe-ai-btn").classList.add("hidden");
+  $("opt-ai-estimate").textContent = "";
+  $("opt-ai-status").textContent = "";
+
+  if (typeof dlg.showModal === "function") dlg.showModal();
+  else dlg.setAttribute("open", "open");
+
+  try {
+    const [videoData, plRes] = await Promise.all([
+      fetchYouTubeVideoDetails(accountId, videoId),
+      fetchPlaylistsWithMembership(accountId),
+    ]);
+    state.opt.videoData = videoData;
+    state.opt.playlists = plRes.playlists || [];
+    const memberList = plRes.videoPlaylistsMap?.[videoId] || [];
+    state.opt.memberPlaylistIds = new Set(memberList.map((p) => p.id));
+    state.opt.selectedPlaylistIds = new Set(memberList.map((p) => p.id));
+
+    $("opt-modal-sub").textContent = `${videoData.accountHandle} · ${formatCompactNumber(videoData.views)} views · ${videoData.privacyStatus}`;
+    $("opt-title").value = videoData.title;
+    $("opt-category").value = videoData.categoryId || "27";
+    $("opt-tags").value = (videoData.tags || []).join(", ");
+    $("opt-description").value = videoData.description || "";
+
+    const preset = getNichePreset(videoData.categoryId || "27");
+    $("opt-thumb-style").value = preset.recommendedStyle;
+    $("opt-thumb-theme").value = preset.recommendedTheme;
+
+    renderOptimizerPlaylistsGrid();
+    refreshOptimizerAudit();
+  } catch (err) {
+    $("opt-modal-sub").textContent = err.message;
+    showToast(err.message, true);
+  }
+}
+
 async function handleOAuthPayload(payload) {
   if (payload.error) {
     showToast(payload.errorDescription || payload.error, true);
@@ -1361,27 +1580,16 @@ function wireEvents() {
     if (url) showToast("1280×720 CTR thumbnail generated (checked for mobile squint)");
   });
 
-  $("thumb-file-input").addEventListener("change", (e) => {
+  $("thumb-file-input").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 1280;
-        canvas.height = 720;
-        const ctx = canvas.getContext("2d");
-        const scale = Math.max(1280 / img.width, 720 / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        ctx.drawImage(img, (1280 - w) / 2, (720 - h) / 2, w, h);
-        setThumbnailDataUrl(canvas.toDataURL("image/jpeg", 0.9));
-        showToast("Custom thumbnail resized to 1280×720");
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+    try {
+      const dataUrl = await resizeImageFileTo1280x720(file);
+      setThumbnailDataUrl(dataUrl);
+      showToast("Custom thumbnail resized to 1280×720");
+    } catch (err) {
+      showToast(err.message, true);
+    }
   });
 
   $("download-thumb-btn").addEventListener("click", () => {
@@ -1620,7 +1828,19 @@ function wireEvents() {
   });
   $("compose-reset-btn").addEventListener("click", resetComposeForm);
 
+  $("metrics-posts-list").addEventListener("click", (e) => {
+    const vid = e.target.dataset?.optVid;
+    const accId = e.target.dataset?.optAcc;
+    if (vid && accId) openVideoOptimizer(accId, vid);
+  });
+
   $("queue-list").addEventListener("click", async (e) => {
+    const optVid = e.target.dataset?.optVid;
+    const optAcc = e.target.dataset?.optAcc;
+    if (optVid && optAcc) {
+      openVideoOptimizer(optAcc, optVid);
+      return;
+    }
     const pubId = e.target.dataset.publishId;
     const reschedId = e.target.dataset.rescheduleId;
     const dupId = e.target.dataset.duplicateId;
@@ -1787,6 +2007,177 @@ function wireEvents() {
       }
     } catch (err) {
       showToast(err.message, true);
+    }
+  });
+
+  $("opt-modal-close")?.addEventListener("click", closeVideoOptimizer);
+  $("opt-playlists-grid")?.addEventListener("change", (e) => {
+    if (e.target.type !== "checkbox") return;
+    if (e.target.checked) state.opt.selectedPlaylistIds.add(e.target.value);
+    else state.opt.selectedPlaylistIds.delete(e.target.value);
+    renderOptimizerPlaylistsGrid();
+  });
+  $("opt-category")?.addEventListener("change", () => {
+    const preset = getNichePreset($("opt-category").value);
+    $("opt-thumb-style").value = preset.recommendedStyle;
+    $("opt-thumb-theme").value = preset.recommendedTheme;
+    refreshOptimizerAudit();
+    if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
+  });
+  for (const id of ["opt-title", "opt-tags", "opt-description"]) {
+    $(id)?.addEventListener("input", refreshOptimizerAudit);
+  }
+  for (const id of ["opt-thumb-style", "opt-thumb-theme"]) {
+    $(id)?.addEventListener("change", () => {
+      if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
+    });
+  }
+  for (const id of ["opt-thumb-hook", "opt-thumb-badge"]) {
+    $(id)?.addEventListener("input", () => {
+      if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
+    });
+  }
+  $("opt-gen-thumb-btn")?.addEventListener("click", async () => {
+    await generateOptimizerThumbnail();
+    showToast("New 1280×720 thumbnail generated");
+  });
+  $("opt-thumb-file-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageFileTo1280x720(file);
+      setOptimizerThumbnail(dataUrl);
+      showToast("Custom thumbnail resized to 1280×720");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+  $("opt-clear-thumb-btn")?.addEventListener("click", () => {
+    setOptimizerThumbnail("");
+    showToast("Keeping current YouTube thumbnail");
+  });
+
+  $("opt-local-video-input")?.addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    state.opt.localBlob = file || null;
+    state.opt.localAnalysis = null;
+    state.opt.transcriptText = "";
+    $("opt-analyze-voice-btn")?.classList.toggle("hidden", !file);
+    $("opt-transcribe-ai-btn")?.classList.toggle("hidden", !file);
+    if (!file) {
+      $("opt-ai-estimate").textContent = "";
+      return;
+    }
+    const est = estimateAnalysisDuration({
+      fileSizeBytes: file.size,
+      durationSec: state.opt.localAnalysis?.durationSec || 60,
+      hardwareConcurrency: navigator.hardwareConcurrency || 4,
+      deviceMemory: navigator.deviceMemory || 4,
+      hasWebGpu: Boolean(navigator.gpu),
+    });
+    $("opt-ai-estimate").textContent =
+      `Estimated time — Fast Voice+Visual: ${est.fastEstimateLabel} · Whisper AI (.srt): ${est.aiEstimateLabel}`;
+  });
+
+  $("opt-analyze-voice-btn")?.addEventListener("click", async () => {
+    if (!state.opt.localBlob) return;
+    $("opt-ai-status").textContent = "Running local analysis...";
+    try {
+      const a = await analyzeVideoLocally(state.opt.localBlob, {
+        onProgress: (m) => { $("opt-ai-status").textContent = m; },
+      });
+      state.opt.localAnalysis = a;
+      $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
+      refreshOptimizerAudit();
+      if (a.bestFrameDataUrl) {
+        $("opt-thumb-style").value = "video-frame";
+        await generateOptimizerThumbnail();
+      }
+      showToast(`Local voice & frame scan finished in ${a.elapsedSec}s`);
+    } catch (err) {
+      $("opt-ai-status").textContent = err.message;
+      showToast(err.message, true);
+    }
+  });
+
+  $("opt-transcribe-ai-btn")?.addEventListener("click", async () => {
+    if (!state.opt.localBlob) return;
+    $("opt-ai-status").textContent = "Preparing audio for Whisper AI...";
+    try {
+      if (!state.opt.localAnalysis?.pcm16k) {
+        state.opt.localAnalysis = await analyzeVideoLocally(state.opt.localBlob, {
+          onProgress: (m) => { $("opt-ai-status").textContent = m; },
+        });
+      }
+      const aiRes = await runOnDeviceSpeechAI(state.opt.localAnalysis.pcm16k, {
+        durationSec: state.opt.localAnalysis.durationSec || 60,
+        onProgress: (m) => { $("opt-ai-status").textContent = m; },
+      });
+      state.opt.transcriptText = aiRes.text;
+      $("opt-caption-srt").value = aiRes.srt;
+      $("opt-caption-srt").classList.remove("hidden");
+      $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
+      showToast(`Generated .srt captions in ${aiRes.elapsedSec}s`);
+    } catch (err) {
+      $("opt-ai-status").textContent = err.message;
+      showToast(err.message, true);
+    }
+  });
+
+  $("opt-auto-meta-btn")?.addEventListener("click", async () => {
+    const selectedPls = state.opt.playlists.filter((p) => state.opt.selectedPlaylistIds.has(p.id));
+    const opt = generateOptimalMetadata({
+      title: $("opt-title").value,
+      caption: $("opt-description").value,
+      tags: $("opt-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+      categoryId: $("opt-category").value,
+      contentKind: "video",
+      playlists: selectedPls,
+      transcriptText: state.opt.transcriptText,
+    });
+    $("opt-title").value = opt.title;
+    $("opt-description").value = opt.caption;
+    $("opt-tags").value = opt.tags.join(", ");
+    $("opt-category").value = opt.categoryId;
+    if (!$("opt-thumb-hook").value.trim()) $("opt-thumb-hook").value = opt.thumbnailHook;
+    refreshOptimizerAudit();
+    if (!$("opt-thumbnail-data").value) await generateOptimizerThumbnail();
+    showToast(`Optimized title, category & attached ${selectedPls.length} playlist(s)`);
+  });
+
+  $("opt-video-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const saveBtn = $("opt-save-btn");
+    saveBtn.disabled = true;
+    saveBtn.textContent = "Updating YouTube...";
+    try {
+      const addPlaylistIds = [...state.opt.selectedPlaylistIds].filter(
+        (pid) => !state.opt.memberPlaylistIds.has(pid)
+      );
+      const outcome = await updateLiveYouTubeVideo({
+        accountId: state.opt.accountId,
+        videoId: state.opt.videoId,
+        title: $("opt-title").value.trim(),
+        description: $("opt-description").value,
+        tags: $("opt-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+        categoryId: $("opt-category").value,
+        thumbnailDataUrl: $("opt-thumbnail-data").value,
+        addPlaylistIds,
+        captionSrt: $("opt-caption-srt").value.trim(),
+      });
+      await refreshAllAccountMetrics(state.opt.accountId);
+      await refreshAll();
+      closeVideoOptimizer();
+      showToast(
+        outcome.warning
+          ? `Video updated on YouTube (${outcome.warning})`
+          : "Live video, playlists & thumbnail updated on YouTube!"
+      );
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = "Update Live Video on YouTube";
     }
   });
 

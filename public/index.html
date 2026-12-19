@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.17.1",
+          "softwareVersion": "0.18.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -508,7 +508,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.17.1</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.18.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -569,6 +569,136 @@
       </button>
     </nav>
   </div>
+
+  <dialog id="video-optimizer-dialog" class="modal-dialog" aria-labelledby="opt-modal-title">
+    <form id="opt-video-form" class="modal-card">
+      <div class="card-top">
+        <div>
+          <h3 id="opt-modal-title" style="margin:0">Optimize Uploaded Video &amp; Thumbnail</h3>
+          <span id="opt-modal-sub" class="muted" style="font-size:0.8rem">Loading live metadata &amp; playlist membership...</span>
+        </div>
+        <button id="opt-modal-close" class="btn btn-ghost btn-xs" type="button">Close</button>
+      </div>
+
+      <div id="opt-audit-box" class="ai-box">
+        <div class="targets-header">
+          <strong>AI Metadata, Reach &amp; Engagement Audit</strong>
+          <span id="opt-health-pill" class="pill">Audit</span>
+        </div>
+        <div id="opt-metrics-row" class="ai-metrics-row"></div>
+        <ul id="opt-suggestions-list" class="plan-list"></ul>
+
+        <div class="media-box" style="margin-top:6px">
+          <label style="font-size:0.8rem">Optional: Attach Local Video File for On-Device Voice, Silence &amp; Whisper .SRT AI Analysis</label>
+          <div class="media-upload-row">
+            <input id="opt-local-video-input" type="file" accept="video/*" />
+          </div>
+          <div id="opt-ai-estimate" class="muted" style="font-size:0.76rem"></div>
+          <div class="media-upload-row">
+            <button id="opt-analyze-voice-btn" class="btn btn-secondary btn-xs hidden" type="button">Analyze Voice &amp; Frames (Fast)</button>
+            <button id="opt-transcribe-ai-btn" class="btn btn-secondary btn-xs hidden" type="button">Run Whisper AI (.srt Captions)</button>
+            <span id="opt-ai-status" class="muted" style="font-size:0.76rem"></span>
+          </div>
+          <textarea id="opt-caption-srt" rows="3" class="hidden" style="font-size:0.76rem" placeholder="Generated .srt captions will upload on save..."></textarea>
+        </div>
+      </div>
+
+      <div class="targets-header">
+        <strong>Metadata &amp; Multi-Playlist Optimization</strong>
+        <button id="opt-auto-meta-btn" class="btn btn-primary btn-xs" type="button">Auto-Optimize SEO + Attach Playlists</button>
+      </div>
+
+      <div class="field">
+        <label for="opt-title">Video Title *</label>
+        <input id="opt-title" type="text" required />
+      </div>
+
+      <div class="form-grid" style="gap:10px">
+        <div class="field">
+          <label for="opt-category">Category</label>
+          <select id="opt-category">
+            <option value="27">Education (Recommended)</option>
+            <option value="28">Science &amp; Technology</option>
+            <option value="26">Howto &amp; Style</option>
+            <option value="24">Entertainment</option>
+            <option value="22">People &amp; Blogs</option>
+            <option value="20">Gaming</option>
+            <option value="1">Film &amp; Animation</option>
+            <option value="10">Music</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="opt-tags">Search Tags (comma-separated)</label>
+          <input id="opt-tags" type="text" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Member &amp; Selected Playlists (links attached to description automatically)</label>
+        <div id="opt-playlists-grid" class="target-grid" style="max-height:130px"></div>
+      </div>
+
+      <div class="field">
+        <label for="opt-description">Description</label>
+        <textarea id="opt-description" rows="5"></textarea>
+      </div>
+
+      <div class="media-box">
+        <label>Update Custom 1280×720 Thumbnail (Optional — CTR Thumbnail Creator)</label>
+        <div class="form-grid" style="gap:8px">
+          <div class="field">
+            <label for="opt-thumb-style">Style</label>
+            <select id="opt-thumb-style">
+              <option value="proof-card">Concept + Niche Diagram</option>
+              <option value="split-vs">Split Comparison (VS / Before-After)</option>
+              <option value="big-stat">Giant Stat / Curiosity Number</option>
+              <option value="video-frame">Video Frame Pop + Scrim</option>
+              <option value="minimal-pro">Minimalist Clean Creator</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="opt-thumb-theme">Color Palette</label>
+            <select id="opt-thumb-theme">
+              <option value="indigo">Electric Tech Blue</option>
+              <option value="crimson">Urgent Red &amp; Amber</option>
+              <option value="emerald">Proof Green &amp; Cyan</option>
+              <option value="neon">Arcade Neon (Gaming)</option>
+              <option value="cinema">Cinema Noir &amp; Gold</option>
+              <option value="violet">Stage Violet (Music)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="opt-thumb-hook">Thumbnail Hook (3–5 words)</label>
+            <input id="opt-thumb-hook" type="text" placeholder="Auto 3-5 word hook" />
+          </div>
+          <div class="field">
+            <label for="opt-thumb-badge">Badge</label>
+            <input id="opt-thumb-badge" type="text" placeholder="e.g. EP 18" />
+          </div>
+        </div>
+        <div class="media-upload-row" style="margin-top:4px">
+          <button id="opt-gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate New 1280×720 Thumbnail</button>
+          <label class="btn btn-secondary btn-xs" style="cursor:pointer">
+            Upload Custom Image
+            <input id="opt-thumb-file-input" type="file" accept="image/*" class="hidden" />
+          </label>
+          <button id="opt-clear-thumb-btn" class="btn btn-ghost btn-xs hidden" type="button">Keep Current YT Thumbnail</button>
+        </div>
+        <input id="opt-thumbnail-data" type="hidden" />
+        <div id="opt-thumb-previews" class="thumb-previews-row hidden">
+          <img id="opt-thumb-preview" class="thumb-preview" alt="Updated thumbnail 1280x720 preview" />
+          <div class="thumb-squint-wrap">
+            <span class="muted" style="font-size:0.74rem">Mobile Squint (160×90)</span>
+            <img id="opt-thumb-squint" class="thumb-squint" alt="Mobile squint preview" />
+          </div>
+        </div>
+      </div>
+
+      <div class="form-actions">
+        <button id="opt-save-btn" class="btn btn-primary" type="submit">Update Live Video on YouTube</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="toast" class="toast hidden" role="status"></div>
   <script src="./app.js" type="module"></script>
