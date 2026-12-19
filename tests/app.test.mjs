@@ -34,15 +34,18 @@ import {
   renderHorizontalBarList,
 } from "../public/charts.js";
 import {
-  YOUTUBE_CATEGORIES,
+  THUMBNAIL_FONTS,
   THUMBNAIL_STYLES,
   THUMBNAIL_THEMES,
+  THUMBNAIL_VARIANTS,
+  YOUTUBE_CATEGORIES,
   NICHE_PRESETS,
   appendPlaylistsToDescription,
   buildPreUploadActionPlan,
   evaluateReachScore,
   extractThumbnailPunchline,
   generateOptimalMetadata,
+  generateThumbnailVariations,
   getNichePreset,
   getThumbnailDimensions,
   optimizeTitleHook,
@@ -58,6 +61,7 @@ import {
   estimateAnalysisDuration,
   parseIsoDurationToSeconds,
   scoreVoiceAndAudioMetrics,
+  selectTopBestShots,
 } from "../public/analyzer.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
@@ -320,7 +324,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.24.0");
+  assert.equal(ver.version, "0.25.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -716,4 +720,30 @@ test("handles 3-way comparisons like WebSockets vs SSE vs Polling cleanly withou
   assert.equal(rec.style, "split-vs");
   assert.equal(rec.recommendedBadge, "3-WAY COMPARE");
   assert.equal(rec.recommendedHook, "WEBSOCKETS VS SSE VS POLLING");
+});
+
+test("selects top 5 best ranked shots from video candidates and defines 5 font/size/style thumbnail variants", async () => {
+  const candidates = [
+    { timeSec: 1.0, score: 42 },
+    { timeSec: 1.2, score: 91 },
+    { timeSec: 1.4, score: 89 },
+    { timeSec: 6.5, score: 78 },
+    { timeSec: 12.0, score: 95 },
+    { timeSec: 18.0, score: 84 },
+    { timeSec: 24.0, score: 71 },
+    { timeSec: 29.0, score: 66 },
+  ];
+  const top5 = selectTopBestShots(candidates, 5, 30);
+  assert.equal(top5.length, 5);
+  assert.equal(top5[0].rank, 1);
+  assert.equal(top5[0].timeSec, 12.0);
+  assert.equal(top5[1].timeSec, 1.2);
+
+  assert.equal(THUMBNAIL_VARIANTS.length, 5);
+  const fonts = new Set(THUMBNAIL_VARIANTS.map((v) => v.fontId));
+  const styles = new Set(THUMBNAIL_VARIANTS.map((v) => v.textStyle));
+  assert.equal(fonts.size, 5);
+  assert.equal(styles.size, 5);
+  assert.ok(THUMBNAIL_FONTS.montserrat && THUMBNAIL_FONTS.anton && THUMBNAIL_FONTS.bebas);
+  assert.equal(typeof generateThumbnailVariations, "function");
 });

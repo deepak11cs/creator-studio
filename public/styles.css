@@ -772,6 +772,61 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   border-radius: 4px;
 }
 
+.frame-chip-rank {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  background: rgba(253, 224, 71, 0.92);
+  color: #090d16;
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.variant-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 6px 2px;
+}
+
+.variant-card {
+  flex: 0 0 auto;
+  width: 158px;
+  background: var(--surface-2);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 4px;
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.variant-card.selected {
+  border-color: var(--accent2, #fde047);
+  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.35);
+}
+
+.variant-card img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+}
+
+.variant-card span {
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (max-width: 720px) {
   .app-shell {
     padding-top: calc(114px + env(safe-area-inset-top));

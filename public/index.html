@@ -32,6 +32,9 @@
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Bebas+Neue&family=Montserrat:wght@700;800;900&family=Oswald:wght@600;700&family=Space+Grotesk:wght@700&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-6161296660996591" crossorigin="anonymous"></script>
   <script type="application/ld+json">
@@ -49,7 +52,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.24.0",
+          "softwareVersion": "0.25.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -326,24 +329,58 @@
                   <label for="thumb-badge">Corner Badge</label>
                   <input id="thumb-badge" type="text" placeholder="e.g. EP 18 / BENCHMARK" />
                 </div>
+                <div class="field">
+                  <label for="thumb-font">Font Style</label>
+                  <select id="thumb-font" aria-label="Thumbnail font family">
+                    <option value="montserrat">Montserrat Black</option>
+                    <option value="anton">Anton Condensed</option>
+                    <option value="bebas">Bebas Neue Tall</option>
+                    <option value="oswald">Oswald Studio Bold</option>
+                    <option value="space">Space Grotesk Tech</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="thumb-font-scale">Font Size</label>
+                  <select id="thumb-font-scale" aria-label="Thumbnail font size">
+                    <option value="0.9">Medium</option>
+                    <option value="1" selected>Large (Default)</option>
+                    <option value="1.14">Extra Large</option>
+                    <option value="1.24">Poster XXL</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="thumb-text-style">Text Treatment</label>
+                  <select id="thumb-text-style" aria-label="Thumbnail text style">
+                    <option value="editorial-glow">Pro Gradient + Underline</option>
+                    <option value="pill-pop">Keyword Pill Highlight</option>
+                    <option value="crisp-outline">Crisp Studio Outline</option>
+                    <option value="glass-plate">Frosted Glass Card Text</option>
+                    <option value="accent-stripe">Accent Bar Headline</option>
+                  </select>
+                </div>
               </div>
               <div id="thumb-frame-picker-wrap" class="hidden" style="margin-top:6px">
                 <div class="targets-header">
-                  <label style="font-size:0.78rem">Video Screen Behind Thumbnail</label>
+                  <label style="font-size:0.78rem">Best 5 Suggested Video Shots (tap to set background)</label>
                   <label class="inline-check" style="margin:0;font-size:0.76rem">
                     <input id="thumb-blur-bg" type="checkbox" checked />
-                    <span>Blur selected screen behind thumbnail</span>
+                    <span>Blur selected shot behind thumbnail</span>
                   </label>
                 </div>
-                <div id="thumb-frame-strip" class="frame-strip" aria-label="Select video screen frame"></div>
+                <div id="thumb-frame-strip" class="frame-strip" aria-label="Select best video shot"></div>
               </div>
               <div class="media-upload-row" style="margin-top:4px">
                 <button id="gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate 1280×720</button>
+                <button id="gen-5-thumbs-btn" class="btn btn-secondary btn-xs" type="button">Generate 5 Font/Style Options</button>
                 <label class="btn btn-secondary btn-xs" style="cursor:pointer">
                   Upload Image
                   <input id="thumb-file-input" type="file" accept="image/*" class="hidden" />
                 </label>
                 <button id="download-thumb-btn" class="btn btn-ghost btn-xs hidden" type="button">Download JPG</button>
+              </div>
+              <div id="thumb-variants-wrap" class="hidden" style="margin-top:6px">
+                <small class="muted" style="font-weight:600">Pick from 5 Generated Thumbnails (different fonts, sizes &amp; text styles):</small>
+                <div id="thumb-variants-strip" class="variant-strip"></div>
               </div>
               <input id="post-thumbnail-data" type="hidden" />
               <div id="thumb-previews-wrap" class="thumb-previews-row hidden">
@@ -532,7 +569,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.24.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.25.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -711,24 +748,58 @@
             <label for="opt-thumb-badge">Badge</label>
             <input id="opt-thumb-badge" type="text" placeholder="e.g. EP 18" />
           </div>
+          <div class="field">
+            <label for="opt-thumb-font">Font Style</label>
+            <select id="opt-thumb-font">
+              <option value="montserrat">Montserrat Black</option>
+              <option value="anton">Anton Condensed</option>
+              <option value="bebas">Bebas Neue Tall</option>
+              <option value="oswald">Oswald Studio Bold</option>
+              <option value="space">Space Grotesk Tech</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="opt-thumb-font-scale">Font Size</label>
+            <select id="opt-thumb-font-scale">
+              <option value="0.9">Medium</option>
+              <option value="1" selected>Large (Default)</option>
+              <option value="1.14">Extra Large</option>
+              <option value="1.24">Poster XXL</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="opt-thumb-text-style">Text Style</label>
+            <select id="opt-thumb-text-style">
+              <option value="editorial-glow">Pro Gradient + Underline</option>
+              <option value="pill-pop">Keyword Pill Highlight</option>
+              <option value="crisp-outline">Crisp Studio Outline</option>
+              <option value="glass-plate">Frosted Glass Card Text</option>
+              <option value="accent-stripe">Accent Bar Headline</option>
+            </select>
+          </div>
         </div>
         <div id="opt-thumb-frame-picker-wrap" class="hidden" style="margin-top:6px">
           <div class="targets-header">
-            <label style="font-size:0.78rem">Video Screen Behind Thumbnail</label>
+            <label style="font-size:0.78rem">Best 5 Suggested Video Shots (tap to set background)</label>
             <label class="inline-check" style="margin:0;font-size:0.76rem">
               <input id="opt-thumb-blur-bg" type="checkbox" checked />
-              <span>Blur selected screen behind thumbnail</span>
+              <span>Blur selected shot behind thumbnail</span>
             </label>
           </div>
-          <div id="opt-thumb-frame-strip" class="frame-strip" aria-label="Select video screen frame"></div>
+          <div id="opt-thumb-frame-strip" class="frame-strip" aria-label="Select best video shot"></div>
         </div>
         <div class="media-upload-row" style="margin-top:4px">
           <button id="opt-gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate New Thumbnail</button>
+          <button id="opt-gen-5-thumbs-btn" class="btn btn-secondary btn-xs" type="button">Generate 5 Font/Style Options</button>
           <label class="btn btn-secondary btn-xs" style="cursor:pointer">
             Upload Custom Image
             <input id="opt-thumb-file-input" type="file" accept="image/*" class="hidden" />
           </label>
           <button id="opt-clear-thumb-btn" class="btn btn-ghost btn-xs hidden" type="button">Keep Current YT Thumbnail</button>
+        </div>
+        <div id="opt-thumb-variants-wrap" class="hidden" style="margin-top:6px">
+          <small class="muted" style="font-weight:600">Pick from 5 Generated Thumbnails (different fonts, sizes &amp; text styles):</small>
+          <div id="opt-thumb-variants-strip" class="variant-strip"></div>
         </div>
         <input id="opt-thumbnail-data" type="hidden" />
         <div id="opt-thumb-previews" class="thumb-previews-row hidden">

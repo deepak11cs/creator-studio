@@ -31,6 +31,7 @@ import {
   evaluateReachScore,
   generateCustomThumbnailDataUrl,
   generateOptimalMetadata,
+  generateThumbnailVariations,
   getNichePreset,
   getThumbnailDimensions,
   recommendThumbnailConfig,
@@ -45,7 +46,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.24.0";
+const APP_VERSION = "0.25.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -157,9 +158,11 @@ function renderFramePickerStrip({ wrapEl, stripEl, frames = [], selectedUrl = ""
   const tiles = list
     .map((f, idx) => {
       const active = selectedUrl === f.dataUrl;
+      const rankBadge = f.rank === 1 ? "#1 Best" : `#${f.rank || idx + 1}`;
       return `
-        <button class="frame-chip ${active ? "selected" : ""}" data-frame-idx="${idx}" type="button" title="Select frame at ${f.timeSec}s (Score: ${f.score})">
+        <button class="frame-chip ${active ? "selected" : ""}" data-frame-idx="${idx}" type="button" title="${rankBadge} shot at ${f.timeSec}s (Score: ${f.score})">
           <img src="${f.dataUrl}" alt="Frame at ${f.timeSec}s" />
+          <span class="frame-chip-rank">${rankBadge}</span>
           <span class="frame-chip-time">${f.timeSec}s</span>
         </button>
       `;
@@ -404,32 +407,73 @@ function renderNicheGuidance(applyDefaults = false) {
   }
 }
 
-async function generateComposeThumbnail() {
-  const title = $("post-title").value.trim();
-  if (!title) return showToast("Enter a Video Title first to generate thumbnail", true);
-  const style = $("thumb-style")?.value || "proof-card";
-  const frameDataUrl = state.selectedFrameUrl || "";
+function renderThumbnailVariantsStrip({ wrapEl, stripEl, variants = [], selectedUrl = "" }) {
+  if (!wrapEl || !stripEl) return;
+  if (!variants.length) {
+    wrapEl.classList.add("hidden");
+    stripEl.innerHTML = "";
+    return;
+  }
+  wrapEl.classList.remove("hidden");
+  stripEl.innerHTML = variants
+    .map((v, idx) => {
+      const active = selectedUrl === v.dataUrl;
+      return `
+        <button class="variant-card ${active ? "selected" : ""}" data-variant-idx="${idx}" type="button">
+          <img src="${v.dataUrl}" alt="${escapeHtml(v.label)}" />
+          <span>${escapeHtml(v.label)}</span>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function getComposeThumbnailOptions() {
   const activeAnalysis = state.lastAnalysis
     ? {
         ...state.lastAnalysis,
         frameComposition: state.selectedFrameComposition || state.lastAnalysis.frameComposition,
       }
     : null;
-  const dataUrl = await generateCustomThumbnailDataUrl({
-    title,
+  return {
+    title: $("post-title").value.trim(),
     hookText: $("thumb-hook")?.value.trim() || "",
     badge: $("thumb-badge")?.value.trim() || "",
-    style,
+    style: $("thumb-style")?.value || "proof-card",
     theme: $("thumb-theme")?.value || "indigo",
     categoryId: $("post-category")?.value || "27",
     contentKind: $("post-kind")?.value || "video",
-    frameDataUrl,
+    frameDataUrl: state.selectedFrameUrl || "",
     blurBg: Boolean($("thumb-blur-bg")?.checked),
+    fontId: $("thumb-font")?.value || "montserrat",
+    fontScale: Number($("thumb-font-scale")?.value || 1),
+    textStyle: $("thumb-text-style")?.value || "editorial-glow",
     analysis: activeAnalysis,
     transcriptText: state.transcriptText,
-  });
+  };
+}
+
+async function generateComposeThumbnail() {
+  const opts = getComposeThumbnailOptions();
+  if (!opts.title) return showToast("Enter a Video Title first to generate thumbnail", true);
+  const dataUrl = await generateCustomThumbnailDataUrl(opts);
   setThumbnailDataUrl(dataUrl);
   return dataUrl;
+}
+
+async function generateComposeThumbnailVariations() {
+  const opts = getComposeThumbnailOptions();
+  if (!opts.title) return showToast("Enter a Video Title first to generate 5 options", true);
+  const variants = await generateThumbnailVariations(opts);
+  state.composeVariants = variants;
+  if (variants[0]) setThumbnailDataUrl(variants[0].dataUrl);
+  renderThumbnailVariantsStrip({
+    wrapEl: $("thumb-variants-wrap"),
+    stripEl: $("thumb-variants-strip"),
+    variants,
+    selectedUrl: $("post-thumbnail-data")?.value || "",
+  });
+  return variants;
 }
 
 function renderUploadPlanBox() {
@@ -1514,10 +1558,8 @@ function setOptimizerThumbnail(dataUrl) {
   syncThumbnailDimensionUi("opt", $("opt-kind")?.value || "video");
 }
 
-async function generateOptimizerThumbnail() {
+function getOptimizerThumbnailOptions() {
   const title = $("opt-title").value.trim() || state.opt.videoData?.title || "YouTube Video";
-  const contentKind = $("opt-kind")?.value || "video";
-  const frameDataUrl = state.opt.selectedFrameUrl || "";
   const activeAnalysis = state.opt.localAnalysis
     ? {
         ...state.opt.localAnalysis,
@@ -1525,21 +1567,41 @@ async function generateOptimizerThumbnail() {
           state.opt.selectedFrameComposition || state.opt.localAnalysis.frameComposition,
       }
     : null;
-  const dataUrl = await generateCustomThumbnailDataUrl({
+  return {
     title,
     hookText: $("opt-thumb-hook")?.value.trim() || "",
     badge: $("opt-thumb-badge")?.value.trim() || "",
     style: $("opt-thumb-style")?.value || "proof-card",
     theme: $("opt-thumb-theme")?.value || "indigo",
     categoryId: $("opt-category")?.value || "27",
-    contentKind,
-    frameDataUrl,
+    contentKind: $("opt-kind")?.value || "video",
+    frameDataUrl: state.opt.selectedFrameUrl || "",
     blurBg: Boolean($("opt-thumb-blur-bg")?.checked),
+    fontId: $("opt-thumb-font")?.value || "montserrat",
+    fontScale: Number($("opt-thumb-font-scale")?.value || 1),
+    textStyle: $("opt-thumb-text-style")?.value || "editorial-glow",
     analysis: activeAnalysis,
     transcriptText: state.opt.transcriptText,
-  });
+  };
+}
+
+async function generateOptimizerThumbnail() {
+  const dataUrl = await generateCustomThumbnailDataUrl(getOptimizerThumbnailOptions());
   setOptimizerThumbnail(dataUrl);
   return dataUrl;
+}
+
+async function generateOptimizerThumbnailVariations() {
+  const variants = await generateThumbnailVariations(getOptimizerThumbnailOptions());
+  state.opt.variants = variants;
+  if (variants[0]) setOptimizerThumbnail(variants[0].dataUrl);
+  renderThumbnailVariantsStrip({
+    wrapEl: $("opt-thumb-variants-wrap"),
+    stripEl: $("opt-thumb-variants-strip"),
+    variants,
+    selectedUrl: $("opt-thumbnail-data")?.value || "",
+  });
+  return variants;
 }
 
 function renderOptimizerPlaylistsGrid() {
@@ -1906,11 +1968,27 @@ function wireEvents() {
   });
   $("load-playlists-btn").addEventListener("click", () => loadChannelPlaylists(true));
 
-  for (const id of ["thumb-style", "thumb-theme", "thumb-blur-bg"]) {
+  for (const id of ["thumb-style", "thumb-theme", "thumb-blur-bg", "thumb-font", "thumb-font-scale", "thumb-text-style"]) {
     $(id)?.addEventListener("change", () => {
       if ($("post-title").value.trim()) generateComposeThumbnail();
     });
   }
+  $("thumb-variants-strip")?.addEventListener("click", (e) => {
+    const card = e.target.closest?.("[data-variant-idx]");
+    if (!card) return;
+    const v = state.composeVariants?.[Number(card.dataset.variantIdx)];
+    if (!v) return;
+    if ($("thumb-font")) $("thumb-font").value = v.fontId;
+    if ($("thumb-font-scale")) $("thumb-font-scale").value = String(v.fontScale);
+    if ($("thumb-text-style")) $("thumb-text-style").value = v.textStyle;
+    setThumbnailDataUrl(v.dataUrl);
+    renderThumbnailVariantsStrip({
+      wrapEl: $("thumb-variants-wrap"),
+      stripEl: $("thumb-variants-strip"),
+      variants: state.composeVariants || [],
+      selectedUrl: v.dataUrl,
+    });
+  });
   $("thumb-frame-strip")?.addEventListener("click", async (e) => {
     const chip = e.target.closest?.("[data-frame-idx]");
     if (!chip) return;
@@ -1983,6 +2061,13 @@ function wireEvents() {
     const dims = getThumbnailDimensions($("post-kind").value);
     const url = await generateComposeThumbnail();
     if (url) showToast(`${dims.label} CTR thumbnail generated`);
+  });
+
+  $("gen-5-thumbs-btn")?.addEventListener("click", async () => {
+    const variants = await generateComposeThumbnailVariations();
+    if (Array.isArray(variants) && variants.length) {
+      showToast("Generated 5 thumbnails with different fonts, sizes & text styles");
+    }
   });
 
   $("thumb-file-input").addEventListener("change", async (e) => {
@@ -2060,7 +2145,7 @@ function wireEvents() {
     refreshVideoEstimate(blob, analysis.durationSec);
     renderAnalysisOutput(analysis);
     refreshComposeRecommendations(true);
-    if ($("post-title").value.trim()) await generateComposeThumbnail();
+    if ($("post-title").value.trim()) await generateComposeThumbnailVariations();
     renderUploadPlanBox();
   };
 
@@ -2074,7 +2159,7 @@ function wireEvents() {
     $("download-srt-btn")?.classList.remove("hidden");
     renderAnalysisOutput(analysis, aiRes);
     refreshComposeRecommendations(true);
-    if ($("post-title").value.trim()) await generateComposeThumbnail();
+    if ($("post-title").value.trim()) await generateComposeThumbnailVariations();
     renderUploadPlanBox();
   };
 
@@ -2499,11 +2584,27 @@ function wireEvents() {
   for (const id of ["opt-title", "opt-tags", "opt-description"]) {
     $(id)?.addEventListener("input", refreshOptimizerAudit);
   }
-  for (const id of ["opt-thumb-style", "opt-thumb-theme", "opt-thumb-blur-bg"]) {
+  for (const id of ["opt-thumb-style", "opt-thumb-theme", "opt-thumb-blur-bg", "opt-thumb-font", "opt-thumb-font-scale", "opt-thumb-text-style"]) {
     $(id)?.addEventListener("change", () => {
       if ($("opt-thumbnail-data").value || state.opt.selectedFrameUrl) generateOptimizerThumbnail();
     });
   }
+  $("opt-thumb-variants-strip")?.addEventListener("click", (e) => {
+    const card = e.target.closest?.("[data-variant-idx]");
+    if (!card) return;
+    const v = state.opt.variants?.[Number(card.dataset.variantIdx)];
+    if (!v) return;
+    if ($("opt-thumb-font")) $("opt-thumb-font").value = v.fontId;
+    if ($("opt-thumb-font-scale")) $("opt-thumb-font-scale").value = String(v.fontScale);
+    if ($("opt-thumb-text-style")) $("opt-thumb-text-style").value = v.textStyle;
+    setOptimizerThumbnail(v.dataUrl);
+    renderThumbnailVariantsStrip({
+      wrapEl: $("opt-thumb-variants-wrap"),
+      stripEl: $("opt-thumb-variants-strip"),
+      variants: state.opt.variants || [],
+      selectedUrl: v.dataUrl,
+    });
+  });
   $("opt-thumb-frame-strip")?.addEventListener("click", async (e) => {
     const chip = e.target.closest?.("[data-frame-idx]");
     if (!chip) return;
@@ -2539,6 +2640,10 @@ function wireEvents() {
     const dims = getThumbnailDimensions($("opt-kind")?.value || "video");
     await generateOptimizerThumbnail();
     showToast(`New ${dims.label} thumbnail generated`);
+  });
+  $("opt-gen-5-thumbs-btn")?.addEventListener("click", async () => {
+    await generateOptimizerThumbnailVariations();
+    showToast("Generated 5 thumbnails with different fonts, sizes & text styles");
   });
   $("opt-thumb-file-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
@@ -2584,7 +2689,7 @@ function wireEvents() {
       applyDefaults: true,
     });
     refreshOptimizerAudit();
-    await generateOptimizerThumbnail();
+    await generateOptimizerThumbnailVariations();
   };
 
   const applyOptimizerSrt = async (a, aiRes) => {
@@ -2608,7 +2713,7 @@ function wireEvents() {
       applyDefaults: true,
     });
     refreshOptimizerAudit();
-    await generateOptimizerThumbnail();
+    await generateOptimizerThumbnailVariations();
   };
 
   const runOptimizerScan = async (file, runSrt) => {

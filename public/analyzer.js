@@ -433,7 +433,25 @@ function computeFrameStats(imageData) {
   return analyzeFrameComposition(imageData);
 }
 
-export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } = {}) {
+export function selectTopBestShots(candidates = [], limit = 5, durationSec = 30) {
+  const sorted = [...(candidates || [])]
+    .filter((c) => c && Number.isFinite(Number(c.score)))
+    .sort((a, b) => Number(b.score) - Number(a.score));
+  const minGap = Math.min(3.5, Math.max(0.6, Number(durationSec || 0) / (limit * 3.2)));
+  const picked = [];
+  for (const item of sorted) {
+    if (picked.length >= limit) break;
+    const tooClose = picked.some((p) => Math.abs(Number(p.timeSec) - Number(item.timeSec)) < minGap);
+    if (!tooClose) picked.push(item);
+  }
+  for (const item of sorted) {
+    if (picked.length >= limit) break;
+    if (!picked.includes(item)) picked.push(item);
+  }
+  return picked.map((item, idx) => ({ ...item, rank: idx + 1 }));
+}
+
+export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 12 } = {}) {
   const url = URL.createObjectURL(fileOrBlob);
   try {
     const video = document.createElement("video");
@@ -549,8 +567,8 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
     fCtx.fillRect(0, 0, targetW, targetH);
     fCtx.drawImage(video, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
     const bestFrameDataUrl = fullCanvas.toDataURL("image/jpeg", 0.9);
-    const bestIdx = sampledFrames.findIndex((f) => f.timeSec === Number(bestTime.toFixed(1)));
-    if (bestIdx >= 0) sampledFrames[bestIdx].dataUrl = bestFrameDataUrl;
+    const topShots = selectTopBestShots(sampledFrames, 5, durationSec);
+    if (topShots[0]) topShots[0].dataUrl = bestFrameDataUrl;
 
     return {
       durationSec: Number(durationSec.toFixed(1)),
@@ -561,7 +579,7 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
       hookMotion: Math.round(hookMotion),
       bestFrameTimeSec: Number(bestTime.toFixed(1)),
       bestFrameDataUrl,
-      sampledFrames,
+      sampledFrames: topShots,
       frameComposition: bestStats
         ? {
             safeTextZone: bestStats.safeTextZone,

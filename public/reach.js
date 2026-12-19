@@ -86,6 +86,86 @@ export const THUMBNAIL_THEMES = {
   },
 };
 
+export const THUMBNAIL_FONTS = {
+  montserrat: {
+    id: "montserrat",
+    label: "Montserrat Black",
+    weight: "900",
+    family: "'Montserrat', 'Arial Black', system-ui, sans-serif",
+    lineHeight: 1.06,
+  },
+  anton: {
+    id: "anton",
+    label: "Anton Display",
+    weight: "400",
+    family: "'Anton', 'Oswald', sans-serif",
+    lineHeight: 1.02,
+  },
+  bebas: {
+    id: "bebas",
+    label: "Bebas Neue Tall",
+    weight: "400",
+    family: "'Bebas Neue', 'Anton', sans-serif",
+    lineHeight: 0.98,
+  },
+  oswald: {
+    id: "oswald",
+    label: "Oswald Studio",
+    weight: "700",
+    family: "'Oswald', 'Montserrat', sans-serif",
+    lineHeight: 1.04,
+  },
+  space: {
+    id: "space",
+    label: "Space Grotesk Tech",
+    weight: "700",
+    family: "'Space Grotesk', 'Montserrat', sans-serif",
+    lineHeight: 1.08,
+  },
+};
+
+export const THUMBNAIL_TEXT_STYLES = [
+  { id: "editorial-glow", label: "Pro Gradient + Accent Underline" },
+  { id: "pill-pop", label: "Key Word Pill Highlight" },
+  { id: "crisp-outline", label: "Crisp Studio Shadow Outline" },
+  { id: "glass-plate", label: "Frosted Glass Card Text" },
+  { id: "accent-stripe", label: "Accent Bar Headline" },
+];
+
+export const THUMBNAIL_VARIANTS = [
+  { id: "var-montserrat-editorial", label: "Editorial Black (L)", fontId: "montserrat", fontScale: 1.0, textStyle: "editorial-glow" },
+  { id: "var-anton-impact", label: "Cinema Condensed (XL)", fontId: "anton", fontScale: 1.14, textStyle: "crisp-outline" },
+  { id: "var-bebas-glass", label: "Tall Glass Card (XXL)", fontId: "bebas", fontScale: 1.24, textStyle: "glass-plate" },
+  { id: "var-space-modern", label: "Tech Studio (Medium)", fontId: "space", fontScale: 0.92, textStyle: "pill-pop" },
+  { id: "var-oswald-bar", label: "Pro Accent Bar (L+)", fontId: "oswald", fontScale: 1.06, textStyle: "accent-stripe" },
+];
+
+function resolveFontSpec(fontId = "montserrat") {
+  return THUMBNAIL_FONTS[fontId] || THUMBNAIL_FONTS.montserrat;
+}
+
+function makeCanvasFont(px, fontSpec, overrideWeight = "") {
+  const f = typeof fontSpec === "string" ? resolveFontSpec(fontSpec) : fontSpec || THUMBNAIL_FONTS.montserrat;
+  return `${overrideWeight || f.weight} ${Math.round(px)}px ${f.family}`;
+}
+
+async function ensureThumbnailFontsLoaded() {
+  if (typeof document === "undefined" || !document.fonts?.load) return;
+  try {
+    await Promise.race([
+      Promise.all([
+        document.fonts.ready,
+        document.fonts.load('900 64px "Montserrat"'),
+        document.fonts.load('400 64px "Anton"'),
+        document.fonts.load('400 64px "Bebas Neue"'),
+        document.fonts.load('700 64px "Oswald"'),
+        document.fonts.load('700 64px "Space Grotesk"'),
+      ]),
+      new Promise((r) => setTimeout(r, 900)),
+    ]);
+  } catch {}
+}
+
 export const NICHE_PRESETS = {
   "27": {
     name: "Education",
@@ -490,20 +570,23 @@ function drawCuriosityArrow(ctx, x1, y1, cx, cy, x2, y2, color = "#ef4444", scal
 
 function drawVignetteAndRim(ctx, w, h, palette) {
   ctx.save();
-  const edge = ctx.createRadialGradient(w * 0.45, h * 0.45, Math.min(w, h) * 0.25, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  const edge = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.3, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
   edge.addColorStop(0, "transparent");
-  edge.addColorStop(1, "rgba(2, 4, 10, 0.72)");
+  edge.addColorStop(1, "rgba(2, 4, 12, 0.58)");
   ctx.fillStyle = edge;
   ctx.fillRect(0, 0, w, h);
 
-  // Bright top/side rim highlight bar for crisp contrast in YouTube dark & light modes
-  const rim = ctx.createLinearGradient(0, 0, w, h);
-  rim.addColorStop(0, palette.accent2);
-  rim.addColorStop(0.5, palette.accent);
-  rim.addColorStop(1, palette.pillBg);
-  ctx.strokeStyle = rim;
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, w - 10, h - 10);
+  // Subtle studio hairline inner border + top accent beam
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, w - 2, h - 2);
+
+  const topBar = ctx.createLinearGradient(0, 0, w, 0);
+  topBar.addColorStop(0, "transparent");
+  topBar.addColorStop(0.5, palette.accent2);
+  topBar.addColorStop(1, "transparent");
+  ctx.fillStyle = topBar;
+  ctx.fillRect(0, 0, w, 5);
   ctx.restore();
 }
 
@@ -635,46 +718,36 @@ function drawNicheArt(ctx, motif, palette, cx, cy, scale = 1) {
   ctx.restore();
 }
 
-function drawPillBadge(ctx, text, x, y, palette, scale = 1, align = "left") {
+function drawPillBadge(ctx, text, x, y, palette, scale = 1, align = "left", fontSpec = THUMBNAIL_FONTS.montserrat) {
   ctx.save();
-  const fs = Math.round(30 * scale);
-  ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-  const padX = Math.round(24 * scale);
-  const dotR = Math.round(6 * scale);
-  const h = Math.round(56 * scale);
+  const fs = Math.round(24 * scale);
+  ctx.font = makeCanvasFont(fs, fontSpec === THUMBNAIL_FONTS.anton || fontSpec === THUMBNAIL_FONTS.bebas ? THUMBNAIL_FONTS.montserrat : fontSpec, "800");
+  const padX = Math.round(20 * scale);
+  const dotR = Math.round(5 * scale);
+  const h = Math.round(46 * scale);
   const labelW = ctx.measureText(text).width;
-  const pillW = Math.min(Math.round(560 * scale), labelW + padX * 2 + dotR * 3.2);
+  const pillW = Math.min(Math.round(540 * scale), labelW + padX * 2 + dotR * 3);
   let rx = x;
   if (align === "center" || align === true) rx = x - pillW / 2;
   else if (align === "right") rx = x - pillW;
 
-  ctx.shadowColor = "rgba(0,0,0,0.72)";
-  ctx.shadowBlur = 18;
-  ctx.shadowOffsetY = 5;
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetY = 4;
 
-  const pillGrad = ctx.createLinearGradient(rx, y, rx + pillW, y + h);
-  pillGrad.addColorStop(0, palette.pillBg);
-  pillGrad.addColorStop(1, palette.accent2);
   ctx.fillStyle = palette.pillBg;
   ctx.beginPath();
-  ctx.roundRect(rx, y, pillW, h, Math.round(14 * scale));
+  ctx.roundRect(rx, y, pillW, h, Math.round(10 * scale));
   ctx.fill();
 
-  // Subtle top glossy highlight bar inside pill
   ctx.shadowBlur = 0;
   ctx.shadowOffsetY = 0;
-  ctx.fillStyle = "rgba(255,255,255,0.20)";
+  ctx.strokeStyle = "rgba(255,255,255,0.28)";
+  ctx.lineWidth = Math.max(1.5, Math.round(1.5 * scale));
   ctx.beginPath();
-  ctx.roundRect(rx + 4, y + 3, pillW - 8, Math.round(h * 0.42), Math.round(10 * scale));
-  ctx.fill();
-
-  ctx.strokeStyle = "rgba(255,255,255,0.55)";
-  ctx.lineWidth = Math.max(2, Math.round(2.5 * scale));
-  ctx.beginPath();
-  ctx.roundRect(rx, y, pillW, h, Math.round(14 * scale));
+  ctx.roundRect(rx, y, pillW, h, Math.round(10 * scale));
   ctx.stroke();
 
-  // Crisp accent pulse dot inside badge
   const dotX = rx + padX * 0.72 + dotR;
   const dotY = y + h / 2;
   ctx.fillStyle = palette.pillText;
@@ -688,20 +761,68 @@ function drawPillBadge(ctx, text, x, y, palette, scale = 1, align = "left") {
   ctx.restore();
 }
 
-function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { centered = false, align = "" } = {}) {
+function drawOutlinedHeadline(
+  ctx,
+  lines,
+  x,
+  startY,
+  fontSize,
+  accentColor,
+  { centered = false, align = "", fontSpec = THUMBNAIL_FONTS.montserrat, textStyle = "editorial-glow" } = {}
+) {
   ctx.save();
-  ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
+  const f = typeof fontSpec === "string" ? resolveFontSpec(fontSpec) : fontSpec || THUMBNAIL_FONTS.montserrat;
+  ctx.font = makeCanvasFont(fontSize, f);
   ctx.textBaseline = "top";
   const resolvedAlign = align || (centered ? "center" : "left");
-  const lh = fontSize * 1.16;
+  const lh = fontSize * (f.lineHeight || 1.08);
   let y = startY;
   const anyPowerWord = lines.some((ln) =>
     ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, "")))
   );
 
+  // Compute bounding box if glass-plate or accent-stripe textStyle is active
+  const lineWidths = lines.map((ln) => ctx.measureText(ln).width);
+  const maxBlockW = Math.max(0, ...lineWidths);
+  const totalBlockH = lines.length * lh;
+  const blockLeft =
+    resolvedAlign === "center"
+      ? x - maxBlockW / 2
+      : resolvedAlign === "right"
+        ? x - maxBlockW
+        : x;
+
+  if (textStyle === "glass-plate" && lines.length) {
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.65)";
+    ctx.shadowBlur = 28;
+    ctx.fillStyle = "rgba(8, 12, 24, 0.62)";
+    ctx.beginPath();
+    ctx.roundRect(blockLeft - 24, startY - 16, maxBlockW + 48, totalBlockH + 24, 20);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(255,255,255,0.18)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  } else if (textStyle === "accent-stripe" && lines.length && resolvedAlign !== "center") {
+    const stripeX = resolvedAlign === "right" ? blockLeft + maxBlockW + 18 : blockLeft - 24;
+    ctx.save();
+    const sGrad = ctx.createLinearGradient(0, startY, 0, startY + totalBlockH);
+    sGrad.addColorStop(0, accentColor);
+    sGrad.addColorStop(1, "rgba(255,255,255,0.45)");
+    ctx.fillStyle = sGrad;
+    ctx.shadowColor = accentColor;
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    ctx.roundRect(stripeX, startY + 4, 8, Math.max(24, totalBlockH - 12), 4);
+    ctx.fill();
+    ctx.restore();
+  }
+
   for (let i = 0; i < lines.length; i++) {
     const words = lines[i].split(/\s+/).filter(Boolean);
-    const totalW = ctx.measureText(lines[i]).width;
+    const totalW = lineWidths[i];
     let curX = x;
     if (resolvedAlign === "center") curX = x - totalW / 2;
     else if (resolvedAlign === "right") curX = x - totalW;
@@ -712,48 +833,54 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
       const highlight = anyPowerWord ? POWER_WORD_RE.test(bare) : i === lines.length - 1;
       const wWidth = ctx.measureText(w).width;
 
-      if (highlight) {
-        // Slanted neon marker highlight badge with glowing halo for instant mobile scan
+      if (highlight && textStyle === "pill-pop") {
         ctx.save();
-        ctx.translate(curX + wWidth / 2, y + fontSize * 0.49);
-        ctx.rotate(-0.025);
         ctx.shadowColor = accentColor;
-        ctx.shadowBlur = 24;
+        ctx.shadowBlur = 18;
         ctx.fillStyle = accentColor;
         ctx.beginPath();
-        ctx.roundRect(-wWidth / 2 - 14, -fontSize * 0.49, wWidth + 28, fontSize * 0.98, 14);
+        ctx.roundRect(curX - 10, y + fontSize * 0.04, wWidth + 20, fontSize * 0.94, 12);
         ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.strokeStyle = "rgba(255,255,255,0.65)";
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
         ctx.restore();
 
-        ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.05));
-        ctx.strokeStyle = "rgba(0,0,0,0.45)";
         ctx.fillStyle = "#090d16";
         ctx.fillText(w, curX, y);
       } else {
-        // Hard 3D drop silhouette + heavy outer stroke + clean bright fill
         ctx.save();
-        ctx.fillStyle = "rgba(2, 6, 16, 0.92)";
-        ctx.fillText(w, curX + Math.round(fontSize * 0.055), y + Math.round(fontSize * 0.065));
+        ctx.shadowColor = highlight ? "rgba(0,0,0,0.85)" : "rgba(0,0,0,0.88)";
+        ctx.shadowBlur = textStyle === "crisp-outline" ? 12 : 22;
+        ctx.shadowOffsetY = Math.max(4, Math.round(fontSize * 0.06));
+
+        if (textStyle === "crisp-outline") {
+          ctx.lineWidth = Math.max(6, Math.round(fontSize * 0.085));
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = "rgba(5, 8, 16, 0.92)";
+          ctx.strokeText(w, curX, y);
+        } else {
+          ctx.lineWidth = Math.max(3, Math.round(fontSize * 0.04));
+          ctx.lineJoin = "round";
+          ctx.strokeStyle = "rgba(4, 7, 15, 0.65)";
+          ctx.strokeText(w, curX, y);
+        }
+
+        if (highlight) {
+          ctx.fillStyle = accentColor;
+          ctx.fillText(w, curX, y);
+          if (textStyle === "editorial-glow") {
+            // Sleek accent underline bar beneath focal word
+            ctx.shadowBlur = 12;
+            ctx.shadowOffsetY = 0;
+            ctx.fillRect(curX, y + fontSize * 0.94, wWidth, Math.max(5, Math.round(fontSize * 0.07)));
+          }
+        } else {
+          const textGrad = ctx.createLinearGradient(0, y, 0, y + fontSize);
+          textGrad.addColorStop(0, "#ffffff");
+          textGrad.addColorStop(0.8, "#f8fafc");
+          textGrad.addColorStop(1, "#e2e8f0");
+          ctx.fillStyle = textGrad;
+          ctx.fillText(w, curX, y);
+        }
         ctx.restore();
-
-        ctx.lineWidth = Math.max(11, Math.round(fontSize * 0.145));
-        ctx.lineJoin = "round";
-        ctx.strokeStyle = "rgba(4, 7, 15, 0.98)";
-        ctx.shadowColor = "rgba(0,0,0,0.85)";
-        ctx.shadowBlur = 14;
-        ctx.strokeText(w, curX, y);
-        ctx.shadowBlur = 0;
-
-        const textGrad = ctx.createLinearGradient(0, y, 0, y + fontSize);
-        textGrad.addColorStop(0, "#ffffff");
-        textGrad.addColorStop(0.75, "#f8fafc");
-        textGrad.addColorStop(1, "#cbd5e1");
-        ctx.fillStyle = textGrad;
-        ctx.fillText(w, curX, y);
       }
       curX += wWidth + spaceW;
     }
@@ -851,9 +978,9 @@ function applyCanvasColorBoost(ctx, boost = { brightness: 1.04, contrast: 1.1, s
   }
 }
 
-function fitFontSizeToLines(ctx, text, maxWidth, startFs, minFs = 38, maxLines = 3) {
+function fitFontSizeToLines(ctx, text, maxWidth, startFs, minFs = 38, maxLines = 3, fontSpec = THUMBNAIL_FONTS.montserrat) {
   for (let fs = startFs; fs >= minFs; fs -= 4) {
-    ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+    ctx.font = makeCanvasFont(fs, fontSpec);
     const words = String(text || "").split(/\s+/).filter(Boolean);
     const anyTooWide = words.some((w) => ctx.measureText(w).width > maxWidth * 0.96);
     if (!anyTooWide && wrapLines(ctx, text, maxWidth, maxLines).length <= maxLines) {
@@ -937,10 +1064,14 @@ export async function generateCustomThumbnailDataUrl({
   frameDataUrl = "",
   blurBg = false,
   blurAmount = 16,
+  fontId = "montserrat",
+  fontScale = 1.0,
+  textStyle = "editorial-glow",
   analysis = null,
   transcriptText = "",
 } = {}) {
   if (typeof document === "undefined") return "";
+  await ensureThumbnailFontsLoaded();
   const dims = getThumbnailDimensions(contentKind);
   const isShort = contentKind === "short";
   const canvas = document.createElement("canvas");
@@ -949,6 +1080,9 @@ export async function generateCustomThumbnailDataUrl({
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
 
+  const fontSpec = resolveFontSpec(fontId);
+  const fScale = Math.min(1.38, Math.max(0.78, Number(fontScale) || 1.0));
+  const scaleFs = (base) => Math.round(base * fScale);
   const preset = getNichePreset(categoryId);
   const palette = THUMBNAIL_THEMES[theme || preset.recommendedTheme] || THUMBNAIL_THEMES.indigo;
   const parts = splitTitleForThumbnail(hookText || title, badge, contentKind, categoryId);
@@ -971,7 +1105,7 @@ export async function generateCustomThumbnailDataUrl({
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, dims.width, dims.height);
 
-  // Optional blurred video screen behind non-hero-frame styles (or softly blurred video-frame backdrop)
+  // Optional blurred video screen behind non-hero-frame styles
   const hasBlurredBg = Boolean(blurBg && frameDataUrl && style !== "video-frame");
   if (hasBlurredBg) {
     await drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, blurAmount);
@@ -996,66 +1130,81 @@ export async function generateCustomThumbnailDataUrl({
         ? ctx.createLinearGradient(0, 560, 0, dims.height - 160)
         : ctx.createLinearGradient(0, 140, 0, 1340);
       if (textOnBottom) {
-        scrim.addColorStop(0, "rgba(9, 13, 22, 0.12)");
-        scrim.addColorStop(0.42, "rgba(9, 13, 22, 0.72)");
+        scrim.addColorStop(0, "rgba(9, 13, 22, 0.10)");
+        scrim.addColorStop(0.42, "rgba(9, 13, 22, 0.68)");
         scrim.addColorStop(1, `rgba(9, 13, 22, ${ai.scrimStrength})`);
       } else {
         scrim.addColorStop(0, `rgba(9, 13, 22, ${ai.scrimStrength})`);
-        scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.58)");
-        scrim.addColorStop(1, "rgba(9, 13, 22, 0.15)");
+        scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.56)");
+        scrim.addColorStop(1, "rgba(9, 13, 22, 0.14)");
       }
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
 
-      drawSpotlightRing(ctx, fx, textOnBottom ? Math.min(820, Math.max(360, fy)) : Math.max(980, fy), 145, palette.accent2);
+      drawSpotlightRing(ctx, fx, textOnBottom ? Math.min(820, Math.max(360, fy)) : Math.max(980, fy), 135, palette.accent2);
 
       const badgeY = textOnBottom ? 930 : 250;
-      const headY = textOnBottom ? 1055 : 375;
-      drawPillBadge(ctx, parts.badge, dims.width / 2, badgeY, palette, 1.32, "center");
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 880, displayHeadline.length > 24 ? 96 : 112, 54, 3);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const headY = textOnBottom ? 1050 : 370;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, badgeY, palette, 1.28, "center", fontSpec);
+      const fs = fitFontSizeToLines(
+        ctx,
+        displayHeadline,
+        880,
+        scaleFs(displayHeadline.length > 24 ? 92 : 108),
+        48,
+        3,
+        fontSpec
+      );
+      ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true });
-
-      const targetY = textOnBottom ? Math.min(830, Math.max(410, fy + 40)) : Math.max(1020, fy);
-      drawCuriosityArrow(ctx, 210, textOnBottom ? 920 : 810, 180, textOnBottom ? 720 : 1030, fx - 70, targetY, palette.accent2, 1.28);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, {
+        centered: true,
+        fontSpec,
+        textStyle,
+      });
     } else {
       const textOnRight = ai.textSide === "right";
       const scrim = textOnRight
         ? ctx.createLinearGradient(dims.width, 0, 220, 0)
         : ctx.createLinearGradient(0, 0, 1060, 0);
       scrim.addColorStop(0, `rgba(9, 13, 22, ${ai.scrimStrength})`);
-      scrim.addColorStop(0.58, "rgba(9, 13, 22, 0.72)");
+      scrim.addColorStop(0.58, "rgba(9, 13, 22, 0.70)");
       scrim.addColorStop(1, "rgba(9, 13, 22, 0.08)");
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
 
-      drawSpotlightRing(ctx, fx, fy, 118, palette.accent2);
+      drawSpotlightRing(ctx, fx, fy, 110, palette.accent2);
 
-      const edgeX = textOnRight ? dims.width - 68 : 68;
+      const edgeX = textOnRight ? dims.width - 72 : 72;
       const align = textOnRight ? "right" : "left";
-      drawPillBadge(ctx, parts.badge, edgeX, 68, palette, 1.0, align);
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 720, displayHeadline.length > 26 ? 82 : 94, 46, 3);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 720, 3);
-      drawOutlinedHeadline(ctx, lines, edgeX, 172, fs, palette.accent2, { align });
-
-      if (textOnRight) {
-        drawCuriosityArrow(ctx, 640, 520, 460, 560, Math.min(460, fx + 80), fy + 25, palette.accent2, 1.05);
-      } else {
-        drawCuriosityArrow(ctx, 620, 520, 810, 540, Math.max(820, fx - 85), fy + 20, palette.accent2, 1.05);
-      }
+      drawPillBadge(ctx, parts.badge, edgeX, 68, palette, 1.0, align, fontSpec);
+      const fs = fitFontSizeToLines(
+        ctx,
+        displayHeadline,
+        700,
+        scaleFs(displayHeadline.length > 26 ? 78 : 92),
+        44,
+        3,
+        fontSpec
+      );
+      ctx.font = makeCanvasFont(fs, fontSpec);
+      const lines = wrapLines(ctx, displayHeadline, 700, 3);
+      drawOutlinedHeadline(ctx, lines, edgeX, 168, fs, palette.accent2, {
+        align,
+        fontSpec,
+        textStyle,
+      });
     }
   } else if (style === "split-vs") {
     const compareList =
       parts.compareItems && parts.compareItems.length >= 3
         ? parts.compareItems.slice(0, 3)
         : null;
-    const panelAlpha = hasBlurredBg ? 0.68 : 1;
+    const panelAlpha = hasBlurredBg ? 0.66 : 0.94;
 
     if (compareList && isShort) {
       const bandColors = [
-        ["#450a0a", "#7f1d1d", "#fca5a5"],
+        ["#3b0a12", "#7f1d1d", "#fca5a5"],
         ["#1e1b4b", "#3730a3", "#fde047"],
         ["#064e3b", "#047857", "#86efac"],
       ];
@@ -1072,28 +1221,32 @@ export async function generateCustomThumbnailDataUrl({
       ctx.restore();
 
       for (const divY of [bandH, bandH * 2]) {
-        ctx.strokeStyle = "#fde047";
-        ctx.lineWidth = 10;
+        ctx.strokeStyle = "rgba(253,224,71,0.75)";
+        ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(0, divY);
         ctx.lineTo(dims.width, divY);
         ctx.stroke();
       }
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 175, palette, 1.25, "center");
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 175, palette, 1.2, "center", fontSpec);
       compareList.forEach((term, idx) => {
-        const fs = fitFontSizeToLines(ctx, term, 900, 108, 52, 2);
-        ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+        const fs = fitFontSizeToLines(ctx, term, 900, scaleFs(104), 48, 2, fontSpec);
+        ctx.font = makeCanvasFont(fs, fontSpec);
         const lines = wrapLines(ctx, term, 900, 2);
         const yPos = idx === 0 ? 310 : Math.round(idx * bandH + bandH * 0.36);
-        drawOutlinedHeadline(ctx, lines, dims.width / 2, yPos, fs, bandColors[idx][2], { centered: true });
+        drawOutlinedHeadline(ctx, lines, dims.width / 2, yPos, fs, bandColors[idx][2], {
+          centered: true,
+          fontSpec,
+          textStyle,
+        });
       });
-      drawVsEmblem(ctx, dims.width / 2, bandH, 68, 48);
-      drawVsEmblem(ctx, dims.width / 2, bandH * 2, 68, 48);
+      drawVsEmblem(ctx, dims.width / 2, bandH, 58, 40);
+      drawVsEmblem(ctx, dims.width / 2, bandH * 2, 58, 40);
     } else if (compareList && !isShort) {
       const colColors = [
-        ["#3b0a12", "#7f1d1d", "#fca5a5"],
-        ["#172554", "#1d4ed8", "#38bdf8"],
-        ["#064e3b", "#047857", "#fde047"],
+        ["#2d0912", "#691420", "#fca5a5"],
+        ["#172554", "#1e3a8a", "#38bdf8"],
+        ["#053328", "#065f46", "#fde047"],
       ];
       const colW = dims.width / 3;
       ctx.save();
@@ -1109,38 +1262,38 @@ export async function generateCustomThumbnailDataUrl({
 
       for (const xDiv of [colW, colW * 2]) {
         ctx.save();
-        ctx.shadowColor = "#fde047";
-        ctx.shadowBlur = 18;
-        ctx.strokeStyle = "#fde047";
-        ctx.lineWidth = 10;
+        ctx.strokeStyle = "rgba(255,255,255,0.28)";
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(xDiv + 18, 0);
-        ctx.lineTo(xDiv - 18, dims.height);
+        ctx.moveTo(xDiv + 12, 0);
+        ctx.lineTo(xDiv - 12, dims.height);
         ctx.stroke();
         ctx.restore();
       }
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 44, palette, 0.96, "center");
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 42, palette, 0.96, "center", fontSpec);
       compareList.forEach((term, idx) => {
         const centerX = colW * idx + colW / 2;
-        const tagText = `#${idx + 1}`;
-        drawPillBadge(ctx, tagText, centerX, 165, { pillBg: "#0f172a", pillText: colColors[idx][2] }, 0.72, "center");
-        const fs = fitFontSizeToLines(ctx, term, colW - 64, 72, 34, 3);
-        ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-        const lines = wrapLines(ctx, term, colW - 64, 3);
-        drawOutlinedHeadline(ctx, lines, centerX, 295, fs, colColors[idx][2], { centered: true });
+        drawPillBadge(ctx, `#${idx + 1}`, centerX, 165, { pillBg: "#0f172a", pillText: colColors[idx][2] }, 0.72, "center", fontSpec);
+        const fs = fitFontSizeToLines(ctx, term, colW - 68, scaleFs(68), 32, 3, fontSpec);
+        ctx.font = makeCanvasFont(fs, fontSpec);
+        const lines = wrapLines(ctx, term, colW - 68, 3);
+        drawOutlinedHeadline(ctx, lines, centerX, 295, fs, colColors[idx][2], {
+          centered: true,
+          fontSpec,
+          textStyle,
+        });
       });
-      drawVsEmblem(ctx, colW, 560, 56, 40);
-      drawVsEmblem(ctx, colW * 2, 560, 56, 40);
+      drawVsEmblem(ctx, colW, 560, 48, 32);
+      drawVsEmblem(ctx, colW * 2, 560, 48, 32);
     } else if (isShort) {
       ctx.save();
       ctx.globalAlpha = panelAlpha;
       const topG = ctx.createLinearGradient(0, 0, 0, 960);
-      topG.addColorStop(0, "#450a0a");
+      topG.addColorStop(0, "#3b0a12");
       topG.addColorStop(1, "#7f1d1d");
       ctx.fillStyle = topG;
       ctx.fillRect(0, 0, dims.width, 980);
-      drawSunburstRays(ctx, dims.width / 2, 520, 750, "rgba(254,202,202,0.12)", 14);
 
       const botG = ctx.createLinearGradient(0, 860, 0, dims.height);
       botG.addColorStop(0, "#065f46");
@@ -1153,41 +1306,35 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(0, dims.height);
       ctx.closePath();
       ctx.fill();
-      drawSunburstRays(ctx, dims.width / 2, 1300, 750, "rgba(134,239,172,0.12)", 14);
       ctx.restore();
 
-      ctx.save();
-      ctx.shadowColor = "#fde047";
-      ctx.shadowBlur = 22;
-      ctx.strokeStyle = "#fde047";
-      ctx.lineWidth = 14;
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(0, 1020);
       ctx.lineTo(dims.width, 860);
       ctx.stroke();
-      ctx.restore();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 245, palette, 1.3, "center");
-      const topFs = fitFontSizeToLines(ctx, parts.leftSide, 860, 104, 54, 2);
-      ctx.font = `900 ${topFs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 245, palette, 1.25, "center", fontSpec);
+      const topFs = fitFontSizeToLines(ctx, parts.leftSide, 860, scaleFs(98), 48, 2, fontSpec);
+      ctx.font = makeCanvasFont(topFs, fontSpec);
       const topLines = wrapLines(ctx, parts.leftSide, 860, 2);
-      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 420, topFs, "#fca5a5", { centered: true });
+      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 420, topFs, "#fca5a5", { centered: true, fontSpec, textStyle });
 
-      drawVsEmblem(ctx, dims.width / 2, 940, 94, 68);
+      drawVsEmblem(ctx, dims.width / 2, 940, 82, 58);
 
-      const botFs = fitFontSizeToLines(ctx, parts.rightSide, 860, 104, 54, 2);
-      ctx.font = `900 ${botFs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const botFs = fitFontSizeToLines(ctx, parts.rightSide, 860, scaleFs(98), 48, 2, fontSpec);
+      ctx.font = makeCanvasFont(botFs, fontSpec);
       const botLines = wrapLines(ctx, parts.rightSide, 860, 2);
-      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1095, botFs, "#86efac", { centered: true });
+      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1095, botFs, "#86efac", { centered: true, fontSpec, textStyle });
     } else {
       ctx.save();
       ctx.globalAlpha = panelAlpha;
       const leftG = ctx.createLinearGradient(0, 0, 660, 720);
-      leftG.addColorStop(0, "#2b090d");
-      leftG.addColorStop(1, "#7f1d1d");
+      leftG.addColorStop(0, "#240a10");
+      leftG.addColorStop(1, "#691420");
       ctx.fillStyle = leftG;
       ctx.fillRect(0, 0, 680, 720);
-      drawSunburstRays(ctx, 290, 360, 560, "rgba(252,165,165,0.13)", 14);
 
       const rightG = ctx.createLinearGradient(600, 0, 1280, 720);
       rightG.addColorStop(0, "#065f46");
@@ -1200,234 +1347,255 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(590, 720);
       ctx.closePath();
       ctx.fill();
-      drawSunburstRays(ctx, 980, 360, 560, "rgba(134,239,172,0.14)", 14);
       ctx.restore();
 
-      ctx.save();
-      ctx.shadowColor = "#fde047";
-      ctx.shadowBlur = 22;
-      ctx.strokeStyle = "#fde047";
-      ctx.lineWidth = 12;
+      ctx.strokeStyle = "rgba(255,255,255,0.45)";
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.moveTo(680, 0);
       ctx.lineTo(590, 720);
       ctx.stroke();
-      ctx.restore();
 
-      drawVsEmblem(ctx, 635, 360, 72, 50);
+      drawVsEmblem(ctx, 635, 360, 60, 42);
 
-      drawPillBadge(ctx, parts.badge, 56, 56, palette);
-      drawPillBadge(ctx, "OPTION A", 56, 150, { pillBg: "#dc2626", pillText: "#fff" }, 0.72);
-      const lFs = fitFontSizeToLines(ctx, parts.leftSide, 480, 76, 40, 3);
-      ctx.font = `900 ${lFs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      drawPillBadge(ctx, parts.badge, 56, 56, palette, 1.0, "left", fontSpec);
+      drawPillBadge(ctx, "OPTION A", 56, 148, { pillBg: "#dc2626", pillText: "#fff" }, 0.72, "left", fontSpec);
+      const lFs = fitFontSizeToLines(ctx, parts.leftSide, 480, scaleFs(72), 38, 3, fontSpec);
+      ctx.font = makeCanvasFont(lFs, fontSpec);
       const leftLines = wrapLines(ctx, parts.leftSide, 480, 3);
-      drawOutlinedHeadline(ctx, leftLines, 56, 232, lFs, "#fca5a5");
+      drawOutlinedHeadline(ctx, leftLines, 56, 228, lFs, "#fca5a5", { fontSpec, textStyle });
 
-      drawPillBadge(ctx, "OPTION B", 745, 150, { pillBg: "#16a34a", pillText: "#fff" }, 0.72);
-      const rFs = fitFontSizeToLines(ctx, parts.rightSide, 480, 76, 40, 3);
-      ctx.font = `900 ${rFs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      drawPillBadge(ctx, "OPTION B", 745, 148, { pillBg: "#16a34a", pillText: "#fff" }, 0.72, "left", fontSpec);
+      const rFs = fitFontSizeToLines(ctx, parts.rightSide, 480, scaleFs(72), 38, 3, fontSpec);
+      ctx.font = makeCanvasFont(rFs, fontSpec);
       const rightLines = wrapLines(ctx, parts.rightSide, 480, 3);
-      drawOutlinedHeadline(ctx, rightLines, 745, 232, rFs, "#fde047");
+      drawOutlinedHeadline(ctx, rightLines, 745, 228, rFs, "#fde047", { fontSpec, textStyle });
     }
   } else if (style === "big-stat") {
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
     drawAmbientGlows(ctx, dims.width, dims.height, palette, 0.3, 0.36);
     if (isShort) {
-      drawSunburstRays(ctx, 540, 560, 820, `${palette.accent}24`, 18);
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 250, palette, 1.35, "center");
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 250, palette, 1.3, "center", fontSpec);
 
-      ctx.font = "900 245px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.save();
+      ctx.font = makeCanvasFont(scaleFs(220), fontSpec);
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.fillStyle = "rgba(0,0,0,0.85)";
-      ctx.fillText(parts.bigStat, dims.width / 2 + 8, 385);
-      ctx.lineWidth = 20;
-      ctx.strokeStyle = "#04070f";
-      ctx.shadowColor = palette.accent2;
-      ctx.shadowBlur = 32;
-      ctx.strokeText(parts.bigStat, dims.width / 2, 375);
-      ctx.shadowBlur = 0;
+      ctx.shadowColor = "rgba(0,0,0,0.72)";
+      ctx.shadowBlur = 24;
       const statGrad = ctx.createLinearGradient(0, 375, 0, 620);
       statGrad.addColorStop(0, "#ffffff");
       statGrad.addColorStop(0.45, palette.accent2);
       statGrad.addColorStop(1, palette.accent);
       ctx.fillStyle = statGrad;
       ctx.fillText(parts.bigStat, dims.width / 2, 375);
-      ctx.textAlign = "left";
+      ctx.restore();
 
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 880, 96, 52, 3);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const fs = fitFontSizeToLines(ctx, displayHeadline, 880, scaleFs(90), 46, 3, fontSpec);
+      ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 690, fs, palette.accent2, { centered: true });
-      drawCuriosityArrow(ctx, 210, 1020, 190, 1210, 360, 1260, "#ef4444", 1.35);
-      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 50, 1280, 1.05);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 690, fs, palette.accent2, { centered: true, fontSpec, textStyle });
+      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1280, 1.05);
     } else {
-      drawSunburstRays(ctx, 350, 300, 720, `${palette.accent}22`, 18);
-      drawPillBadge(ctx, parts.badge, 72, 62, palette);
+      drawPillBadge(ctx, parts.badge, 72, 62, palette, 1.0, "left", fontSpec);
 
-      ctx.font = "900 192px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.save();
+      ctx.font = makeCanvasFont(scaleFs(178), fontSpec);
       ctx.textBaseline = "top";
-      ctx.fillStyle = "rgba(0,0,0,0.85)";
-      ctx.fillText(parts.bigStat, 79, 152);
-      ctx.lineWidth = 16;
-      ctx.strokeStyle = "#04070f";
-      ctx.shadowColor = palette.accent2;
-      ctx.shadowBlur = 28;
-      ctx.strokeText(parts.bigStat, 72, 145);
-      ctx.shadowBlur = 0;
+      ctx.shadowColor = "rgba(0,0,0,0.72)";
+      ctx.shadowBlur = 24;
       const statGrad = ctx.createLinearGradient(0, 145, 0, 340);
       statGrad.addColorStop(0, "#ffffff");
       statGrad.addColorStop(0.42, palette.accent2);
       statGrad.addColorStop(1, palette.accent);
       ctx.fillStyle = statGrad;
-      ctx.fillText(parts.bigStat, 72, 145);
+      ctx.fillText(parts.bigStat, 72, 140);
+      ctx.restore();
 
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 730, 76, 44, 2);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 730, 2);
-      drawOutlinedHeadline(ctx, lines, 72, 382, fs, palette.accent2);
+      const fs = fitFontSizeToLines(ctx, displayHeadline, 720, scaleFs(72), 42, 2, fontSpec);
+      ctx.font = makeCanvasFont(fs, fontSpec);
+      const lines = wrapLines(ctx, displayHeadline, 720, 2);
+      drawOutlinedHeadline(ctx, lines, 72, 382, fs, palette.accent2, { fontSpec, textStyle });
       drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
-      drawCuriosityArrow(ctx, 560, 220, 700, 150, 825, 235, "#ef4444", 1.05);
     }
   } else if (style === "minimal-pro") {
     drawAmbientGlows(ctx, dims.width, dims.height, palette, 0.78, 0.28);
-    drawSunburstRays(ctx, dims.width / 2, dims.height / 2, Math.max(dims.width, dims.height), `${palette.accent}12`, 14);
     if (isShort) {
       ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.65)";
+      ctx.shadowColor = "rgba(0,0,0,0.58)";
       ctx.shadowBlur = 32;
-      ctx.fillStyle = hasBlurredBg ? "rgba(9, 13, 24, 0.56)" : "rgba(9, 13, 24, 0.78)";
-      ctx.strokeStyle = palette.accent;
-      ctx.lineWidth = 4;
+      ctx.fillStyle = hasBlurredBg ? "rgba(9, 13, 24, 0.56)" : "rgba(9, 13, 24, 0.76)";
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(72, 260, 936, 1140, 36);
+      ctx.roundRect(72, 260, 936, 1140, 32);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
 
-      // Top glowing accent bar
       ctx.fillStyle = palette.accent2;
       ctx.beginPath();
-      ctx.roundRect(120, 286, 840, 10, 5);
+      ctx.roundRect(120, 286, 840, 7, 4);
       ctx.fill();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 345, palette, 1.35, "center");
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 820, displayHeadline.length > 26 ? 98 : 114, 52, 4);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 345, palette, 1.3, "center", fontSpec);
+      const fs = fitFontSizeToLines(
+        ctx,
+        displayHeadline,
+        820,
+        scaleFs(displayHeadline.length > 26 ? 90 : 104),
+        48,
+        4,
+        fontSpec
+      );
+      ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 820, 4);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 515, fs, palette.accent2, { centered: true });
-      drawCuriosityArrow(ctx, 300, 1140, 520, 1270, 760, 1160, palette.accent2, 1.3);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 515, fs, palette.accent2, { centered: true, fontSpec, textStyle });
     } else {
       ctx.save();
-      ctx.shadowColor = "rgba(0,0,0,0.65)";
+      ctx.shadowColor = "rgba(0,0,0,0.58)";
       ctx.shadowBlur = 30;
-      ctx.fillStyle = hasBlurredBg ? "rgba(9, 13, 24, 0.56)" : "rgba(9, 13, 24, 0.78)";
-      ctx.strokeStyle = palette.accent;
-      ctx.lineWidth = 4;
+      ctx.fillStyle = hasBlurredBg ? "rgba(9, 13, 24, 0.56)" : "rgba(9, 13, 24, 0.76)";
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(56, 56, 1168, 520, 28);
+      ctx.roundRect(56, 56, 1168, 560, 28);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
 
-      // Left vertical accent stripe inside glass card
-      const barG = ctx.createLinearGradient(0, 88, 0, 540);
+      const barG = ctx.createLinearGradient(0, 88, 0, 580);
       barG.addColorStop(0, palette.accent2);
       barG.addColorStop(1, palette.accent);
       ctx.fillStyle = barG;
       ctx.beginPath();
-      ctx.roundRect(76, 88, 12, 456, 6);
+      ctx.roundRect(80, 92, 8, 488, 4);
       ctx.fill();
 
-      drawPillBadge(ctx, parts.badge, 116, 98, palette);
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 960, displayHeadline.length > 26 ? 78 : 92, 46, 3);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 960, 3);
-      drawOutlinedHeadline(ctx, lines, 116, 198, fs, palette.accent2);
-
-      drawCuriosityArrow(ctx, 900, 470, 1030, 490, 1140, 370, palette.accent2, 1.0);
+      drawPillBadge(ctx, parts.badge, 120, 100, palette, 1.0, "left", fontSpec);
+      const fs = fitFontSizeToLines(
+        ctx,
+        displayHeadline,
+        980,
+        scaleFs(displayHeadline.length > 26 ? 74 : 88),
+        44,
+        3,
+        fontSpec
+      );
+      ctx.font = makeCanvasFont(fs, fontSpec);
+      const lines = wrapLines(ctx, displayHeadline, 980, 3);
+      drawOutlinedHeadline(ctx, lines, 120, 200, fs, palette.accent2, { fontSpec, textStyle });
     }
   } else {
-    // proof-card (rich studio glow + tilted live frame inset or niche visual + directional arrow)
+    // proof-card (clean studio backdrop + glossy glass card with live shot or niche visual)
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
     drawAmbientGlows(ctx, dims.width, dims.height, palette, isShort ? 0.5 : 0.78, isShort ? 0.65 : 0.45);
     if (isShort) {
-      drawSunburstRays(ctx, 540, 1180, 760, `${palette.accent}20`, 16);
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 255, palette, 1.35, "center");
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 880, displayHeadline.length > 24 ? 98 : 114, 52, 3);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 255, palette, 1.3, "center", fontSpec);
+      const fs = fitFontSizeToLines(
+        ctx,
+        displayHeadline,
+        880,
+        scaleFs(displayHeadline.length > 24 ? 90 : 106),
+        48,
+        3,
+        fontSpec
+      );
+      ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 395, fs, palette.accent2, { centered: true });
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 395, fs, palette.accent2, { centered: true, fontSpec, textStyle });
 
-      drawCuriosityArrow(ctx, 195, 860, 180, 1060, 330, 1180, "#ef4444", 1.35);
       if (frameDataUrl) {
         await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
           ctx.save();
-          ctx.translate(dims.width / 2 + 30, 1210);
-          ctx.rotate(-0.04);
-          ctx.shadowColor = "rgba(0,0,0,0.8)";
+          ctx.translate(dims.width / 2, 1210);
+          ctx.rotate(-0.025);
+          ctx.shadowColor = "rgba(0,0,0,0.75)";
           ctx.shadowBlur = 32;
           ctx.beginPath();
-          ctx.roundRect(-270, -180, 540, 360, 26);
+          ctx.roundRect(-290, -185, 580, 370, 24);
           ctx.clip();
           applyCanvasColorBoost(ctx, ai.frameBoost);
-          const sc = Math.max(540 / img.width, 360 / img.height);
+          const sc = Math.max(580 / img.width, 370 / img.height);
           ctx.drawImage(img, -(img.width * sc) / 2, -(img.height * sc) / 2, img.width * sc, img.height * sc);
           ctx.restore();
           ctx.save();
-          ctx.translate(dims.width / 2 + 30, 1210);
-          ctx.rotate(-0.04);
-          ctx.strokeStyle = palette.accent2;
-          ctx.lineWidth = 7;
+          ctx.translate(dims.width / 2, 1210);
+          ctx.rotate(-0.025);
+          ctx.strokeStyle = "rgba(255,255,255,0.4)";
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.roundRect(-270, -180, 540, 360, 26);
+          ctx.roundRect(-290, -185, 580, 370, 24);
           ctx.stroke();
           ctx.restore();
         });
       } else {
-        drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 40, 1210, 1.2);
+        drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1210, 1.2);
       }
     } else {
-      drawSunburstRays(ctx, 1015, 325, 650, `${palette.accent}20`, 16);
-      drawPillBadge(ctx, parts.badge, 68, 64, palette);
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 720, displayHeadline.length > 26 ? 78 : 90, 46, 3);
-      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 720, 3);
-      drawOutlinedHeadline(ctx, lines, 68, 170, fs, palette.accent2);
+      drawPillBadge(ctx, parts.badge, 72, 64, palette, 1.0, "left", fontSpec);
+      const fs = fitFontSizeToLines(
+        ctx,
+        displayHeadline,
+        690,
+        scaleFs(displayHeadline.length > 26 ? 72 : 84),
+        42,
+        3,
+        fontSpec
+      );
+      ctx.font = makeCanvasFont(fs, fontSpec);
+      const lines = wrapLines(ctx, displayHeadline, 690, 3);
+      drawOutlinedHeadline(ctx, lines, 72, 168, fs, palette.accent2, { fontSpec, textStyle });
 
       if (frameDataUrl) {
         await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
           ctx.save();
-          ctx.translate(1015, 325);
-          ctx.rotate(-0.05);
-          ctx.shadowColor = "rgba(0,0,0,0.8)";
+          ctx.translate(1010, 345);
+          ctx.rotate(-0.03);
+          ctx.shadowColor = "rgba(0,0,0,0.75)";
           ctx.shadowBlur = 32;
           ctx.beginPath();
-          ctx.roundRect(-195, -180, 390, 360, 26);
+          ctx.roundRect(-215, -185, 430, 370, 24);
           ctx.clip();
           applyCanvasColorBoost(ctx, ai.frameBoost);
-          const sc = Math.max(390 / img.width, 360 / img.height);
+          const sc = Math.max(430 / img.width, 370 / img.height);
           ctx.drawImage(img, -(img.width * sc) / 2, -(img.height * sc) / 2, img.width * sc, img.height * sc);
           ctx.restore();
           ctx.save();
-          ctx.translate(1015, 325);
-          ctx.rotate(-0.05);
-          ctx.strokeStyle = palette.accent2;
-          ctx.lineWidth = 6;
+          ctx.translate(1010, 345);
+          ctx.rotate(-0.03);
+          ctx.strokeStyle = "rgba(255,255,255,0.4)";
+          ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.roundRect(-195, -180, 390, 360, 26);
+          ctx.roundRect(-215, -185, 430, 370, 24);
           ctx.stroke();
           ctx.restore();
         });
       } else {
         drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
       }
-      drawCuriosityArrow(ctx, 515, 555, 675, 595, 810, 465, "#ef4444", 1.05);
     }
   }
 
   drawVignetteAndRim(ctx, dims.width, dims.height, palette);
   return canvas.toDataURL("image/jpeg", 0.92);
+}
+
+export async function generateThumbnailVariations(baseOptions = {}) {
+  const results = [];
+  for (const variant of THUMBNAIL_VARIANTS) {
+    const dataUrl = await generateCustomThumbnailDataUrl({
+      ...baseOptions,
+      fontId: variant.fontId,
+      fontScale: variant.fontScale,
+      textStyle: variant.textStyle,
+    });
+    results.push({
+      ...variant,
+      dataUrl,
+    });
+  }
+  return results;
 }
 
 export function resizeImageFileToCanvasDataUrl(file, contentKind = "video") {
