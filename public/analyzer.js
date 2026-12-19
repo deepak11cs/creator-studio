@@ -664,16 +664,27 @@ export async function scoreRemoteImageFrames(imageEntries = [], durationSec = 60
   let contrastSum = 0;
 
   for (const entry of imageEntries || []) {
-    if (!entry?.url) continue;
-    const loaded = await new Promise((resolve) => {
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = entry.url;
-    });
-    // Skip YouTube 120x90 grey missing-maxres placeholder when naturalWidth is tiny
-    if (!loaded || loaded.naturalWidth <= 120) continue;
+    const urls = [entry?.url, ...(entry?.fallbackUrls || [])].filter(Boolean);
+    if (!urls.length) continue;
+
+    let loaded = null;
+    for (const candidateUrl of urls) {
+      const img = await new Promise((resolve) => {
+        const el = new Image();
+        el.crossOrigin = "anonymous";
+        el.onload = () => resolve(el);
+        el.onerror = () => resolve(null);
+        el.src = candidateUrl;
+      });
+      // Reject missing maxresdefault grey 120x90 placeholder, accept 16:9 / 4:3 shots cleanly
+      const isMissingMaxres = candidateUrl.includes("maxresdefault") && img && img.naturalWidth <= 120;
+      if (img && img.naturalWidth > 0 && !isMissingMaxres) {
+        loaded = img;
+        break;
+      }
+    }
+    if (!loaded) continue;
+
     try {
       ctx.clearRect(0, 0, 160, 90);
       ctx.drawImage(loaded, 0, 0, 160, 90);
@@ -684,13 +695,27 @@ export async function scoreRemoteImageFrames(imageEntries = [], durationSec = 60
         stats.contrast +
         stats.sharpness * 1.4 +
         (stats.avgSaturation || 0) * 28 -
-        Math.abs(stats.brightness - 135) * 0.2;
+        Math.abs(stats.brightness - 135) * 0.2 +
+        (entry.isPoster ? 0 : 25);
 
+      // Preserve borderless 16:9 aspect (crop top/bottom letterbox bands if 4:3 YouTube shot)
       const outCanvas = document.createElement("canvas");
+      const isLetterbox43 = loaded.naturalWidth / loaded.naturalHeight < 1.5;
       outCanvas.width = loaded.naturalWidth;
-      outCanvas.height = loaded.naturalHeight;
+      outCanvas.height = isLetterbox43 ? Math.round((loaded.naturalWidth * 9) / 16) : loaded.naturalHeight;
       const oCtx = outCanvas.getContext("2d");
-      oCtx.drawImage(loaded, 0, 0);
+      const sy = isLetterbox43 ? Math.round((loaded.naturalHeight - outCanvas.height) / 2) : 0;
+      oCtx.drawImage(
+        loaded,
+        0,
+        sy,
+        loaded.naturalWidth,
+        outCanvas.height,
+        0,
+        0,
+        outCanvas.width,
+        outCanvas.height
+      );
       const dataUrl = outCanvas.toDataURL("image/jpeg", 0.9);
       candidates.push({
         timeSec: Number((entry.timeSec || 0).toFixed(1)),

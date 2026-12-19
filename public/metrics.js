@@ -618,11 +618,34 @@ export function getYouTubeKeyframeCandidates(videoId, durationSec = 60) {
   if (!videoId) return [];
   const dur = Math.max(4, Number(durationSec) || 60);
   return [
-    { label: "Shot 1 (25%)", timeSec: Number((dur * 0.25).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/1.jpg` },
-    { label: "Shot 2 (50%)", timeSec: Number((dur * 0.5).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/2.jpg` },
-    { label: "Shot 3 (75%)", timeSec: Number((dur * 0.75).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/3.jpg` },
-    { label: "HD Frame", timeSec: 0, url: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg` },
-    { label: "Default", timeSec: Number((dur * 0.1).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` },
+    {
+      label: "Shot 1 (25%)",
+      timeSec: Number((dur * 0.25).toFixed(1)),
+      url: `https://i.ytimg.com/vi/${videoId}/mq1.jpg`,
+      fallbackUrls: [`https://i.ytimg.com/vi/${videoId}/hq1.jpg`, `https://i.ytimg.com/vi/${videoId}/1.jpg`],
+      isPoster: false,
+    },
+    {
+      label: "Shot 2 (50%)",
+      timeSec: Number((dur * 0.5).toFixed(1)),
+      url: `https://i.ytimg.com/vi/${videoId}/mq2.jpg`,
+      fallbackUrls: [`https://i.ytimg.com/vi/${videoId}/hq2.jpg`, `https://i.ytimg.com/vi/${videoId}/2.jpg`],
+      isPoster: false,
+    },
+    {
+      label: "Shot 3 (75%)",
+      timeSec: Number((dur * 0.75).toFixed(1)),
+      url: `https://i.ytimg.com/vi/${videoId}/mq3.jpg`,
+      fallbackUrls: [`https://i.ytimg.com/vi/${videoId}/hq3.jpg`, `https://i.ytimg.com/vi/${videoId}/3.jpg`],
+      isPoster: false,
+    },
+    {
+      label: "Current Thumb",
+      timeSec: 0,
+      url: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`,
+      fallbackUrls: [`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`],
+      isPoster: true,
+    },
   ];
 }
 

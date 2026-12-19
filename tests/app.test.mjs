@@ -328,7 +328,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.27.0");
+  assert.equal(ver.version, "0.28.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -768,6 +768,10 @@ test("computes proportional text spacing by font size and parses/builds uploaded
   assert.equal(plain, "Intro WebSockets Architecture SSE vs Polling");
 
   const frames = getYouTubeKeyframeCandidates("abc123", 80);
-  assert.equal(frames.length, 5);
-  assert.match(frames[0].url, /i\.ytimg\.com\/vi\/abc123\/1\.jpg/);
+  assert.equal(frames.length, 4);
+  assert.match(frames[0].url, /i\.ytimg\.com\/vi\/abc123\/mq1\.jpg/);
+  assert.equal(frames[0].isPoster, false);
+  assert.match(frames[1].url, /i\.ytimg\.com\/vi\/abc123\/mq2\.jpg/);
+  assert.match(frames[2].url, /i\.ytimg\.com\/vi\/abc123\/mq3\.jpg/);
+  assert.equal(frames[3].isPoster, true);
 });

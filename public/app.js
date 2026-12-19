@@ -51,7 +51,7 @@ import {
   srtToPlainText,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.27.0";
+const APP_VERSION = "0.28.0";
 const PAGE_SIZE = 10;
 
 const state = {
