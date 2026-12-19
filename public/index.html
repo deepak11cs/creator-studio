@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.16.0",
+          "softwareVersion": "0.17.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -284,26 +284,59 @@
           </div>
 
           <div class="field full">
-            <label>Custom 1280×720 Thumbnail (Auto-Generated or Upload)</label>
+            <label>Custom 1280×720 CTR Thumbnail Studio (Niche-Researched)</label>
             <div class="media-box">
-              <div class="media-upload-row">
-                <select id="thumb-theme" style="max-width:190px" aria-label="Thumbnail theme">
-                  <option value="indigo">Theme: Dark Tech</option>
-                  <option value="crimson">Theme: Red Alert</option>
-                  <option value="emerald">Theme: Emerald Systems</option>
-                  <option value="amber">Theme: Deep Dive Gold</option>
-                </select>
-                <input id="thumb-badge" type="text" style="max-width:150px" placeholder="Badge (e.g. EP 18)" />
+              <small id="niche-ctr-tip" class="muted"></small>
+              <div class="form-grid compact" style="gap:8px">
+                <div class="field">
+                  <label for="thumb-style">Layout Style</label>
+                  <select id="thumb-style" aria-label="Thumbnail style">
+                    <option value="proof-card">Concept + Niche Diagram</option>
+                    <option value="split-vs">Split Comparison (VS / Before-After)</option>
+                    <option value="big-stat">Giant Stat / Curiosity Number</option>
+                    <option value="video-frame">Video Frame Pop + Scrim</option>
+                    <option value="minimal-pro">Minimalist Clean Creator</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="thumb-theme">Color Psychology</label>
+                  <select id="thumb-theme" aria-label="Thumbnail theme">
+                    <option value="indigo">Electric Tech Blue</option>
+                    <option value="crimson">Urgent Red &amp; Amber</option>
+                    <option value="emerald">Proof Green &amp; Cyan</option>
+                    <option value="neon">Arcade Neon (Gaming)</option>
+                    <option value="cinema">Cinema Noir &amp; Gold</option>
+                    <option value="violet">Stage Violet (Music)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="thumb-hook">Thumbnail Hook Text (3–5 words)</label>
+                  <input id="thumb-hook" type="text" placeholder="Auto 3–5 word punchline" />
+                </div>
+                <div class="field">
+                  <label for="thumb-badge">Corner Badge</label>
+                  <input id="thumb-badge" type="text" placeholder="e.g. EP 18 / BENCHMARK" />
+                </div>
+              </div>
+              <div class="media-upload-row" style="margin-top:4px">
                 <button id="gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate 1280×720</button>
                 <label class="btn btn-secondary btn-xs" style="cursor:pointer">
                   Upload Image
                   <input id="thumb-file-input" type="file" accept="image/*" class="hidden" />
                 </label>
-                <button id="download-thumb-btn" class="btn btn-ghost btn-xs hidden" type="button">Download</button>
+                <button id="download-thumb-btn" class="btn btn-ghost btn-xs hidden" type="button">Download JPG</button>
               </div>
               <input id="post-thumbnail-data" type="hidden" />
-              <img id="thumb-preview" class="thumb-preview hidden" alt="Custom YouTube thumbnail preview" />
-              <small class="muted">Automatically generated before publish if blank and uploaded via YouTube API.</small>
+              <div id="thumb-previews-wrap" class="thumb-previews-row hidden">
+                <div>
+                  <img id="thumb-preview" class="thumb-preview" alt="Custom 1280x720 thumbnail preview" />
+                </div>
+                <div class="thumb-squint-wrap">
+                  <span class="muted" style="font-size:0.74rem">Mobile Feed Squint Test (160×90)</span>
+                  <img id="thumb-squint-preview" class="thumb-squint" alt="Mobile feed squint test preview" />
+                </div>
+              </div>
+              <small class="muted">Bottom-right corner stays clear of YouTube's duration timestamp. Auto-generated if blank.</small>
             </div>
           </div>
 
@@ -317,6 +350,25 @@
               <div id="media-preview" class="media-preview hidden"></div>
               <input id="post-media-asset-id" type="hidden" />
               <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video URL" />
+
+              <div id="ai-analyzer-box" class="ai-box hidden">
+                <div class="targets-header">
+                  <strong>On-Device Video, Voice &amp; AI Analyzer</strong>
+                  <span id="ai-status-pill" class="pill">Ready</span>
+                </div>
+                <div id="ai-estimate-line" class="muted" style="font-size:0.78rem"></div>
+                <div class="media-upload-row">
+                  <button id="analyze-video-btn" class="btn btn-primary btn-xs" type="button">Analyze Voice &amp; Frames (Fast)</button>
+                  <button id="transcribe-ai-btn" class="btn btn-secondary btn-xs" type="button">Run Whisper AI Transcript + .SRT</button>
+                  <button id="apply-analysis-btn" class="btn btn-primary btn-xs hidden" type="button">Apply AI Fixes</button>
+                </div>
+                <div id="ai-metrics-grid" class="ai-metrics-row hidden"></div>
+                <ul id="ai-suggestions-list" class="plan-list hidden"></ul>
+                <details id="ai-captions-details" class="hidden" style="margin-top:4px">
+                  <summary style="cursor:pointer;font-size:0.8rem;font-weight:600">Generated English Captions (.srt) — uploads automatically with video</summary>
+                  <textarea id="post-caption-srt" rows="4" style="margin-top:6px;font-size:0.78rem" placeholder="SRT captions appear here..."></textarea>
+                </details>
+              </div>
             </div>
           </div>
 
@@ -353,6 +405,22 @@
               <span id="reach-score-pill" class="pill pill-warn">0 / 6 checks</span>
             </div>
             <ul id="reach-checklist" class="reach-checklist"></ul>
+          </div>
+
+          <div id="upload-plan-box" class="field full plan-box">
+            <div class="targets-header">
+              <strong>Upload Execution Plan &amp; Recommended Settings</strong>
+            </div>
+            <div class="plan-cols">
+              <div>
+                <div style="font-weight:600;color:#86efac">Applied Automatically on Upload</div>
+                <ul id="upload-auto-list" class="plan-list"></ul>
+              </div>
+              <div>
+                <div style="font-weight:600;color:#fde68a">Recommended Before Publishing</div>
+                <ul id="upload-rec-list" class="plan-list"></ul>
+              </div>
+            </div>
           </div>
 
           <div id="compose-perm-warning" class="field full alert-banner hidden" role="alert"></div>
@@ -439,7 +507,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.16.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.17.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>

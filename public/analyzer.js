@@ -1,0 +1,443 @@
+export function estimateAnalysisDuration({
+  fileSizeBytes = 0,
+  durationSec = 60,
+  hardwareConcurrency = 4,
+  deviceMemory = 4,
+  hasWebGpu = false,
+} = {}) {
+  const mb = Math.max(1, Number(fileSizeBytes || 0) / (1024 * 1024));
+  const dur = Math.max(5, Math.min(600, Number(durationSec || 60)));
+  const cores = Math.max(2, Number(hardwareConcurrency || 4));
+  const ramGb = Number(deviceMemory || 4);
+
+  // Fast DSP + Vision runs on capped 160x90 keyframes & 16kHz audio
+  const tier1Low = Math.max(1, Math.round(1 + mb / 60 + Math.min(3, dur / 90)));
+  const tier1High = Math.max(tier1Low + 1, Math.round(tier1Low * 1.6));
+
+  // Quantized Whisper Tiny inference estimate scaled by audio length (capped 90s for AI scan)
+  const aiAudioSec = Math.min(90, dur);
+  const speedFactor = hasWebGpu ? 0.16 : Math.max(0.45, 1.35 / Math.sqrt(cores / 2));
+  const aiInferSec = Math.max(3, Math.round(aiAudioSec * speedFactor));
+
+  const dtype = ramGb <= 3 ? "q4" : "q8";
+  const downloadLabel = dtype === "q4" ? "~40 MB once (cached after)" : "~75 MB once (cached after)";
+
+  return {
+    fastEstimateLabel: `${tier1Low}–${tier1High}s (~25 MB RAM, 100% offline)`,
+    aiEstimateLabel: `${aiInferSec}–${Math.round(aiInferSec * 1.5)}s (${hasWebGpu ? "WebGPU" : "WASM"}, ${dtype}, ${downloadLabel})`,
+    fastSeconds: tier1High,
+    aiSeconds: Math.round(aiInferSec * 1.5),
+    recommendedDtype: dtype,
+    lowMemoryWarning: ramGb <= 2 ? "Low-RAM device detected (<=2 GB): using q4 quantization & 60s cap." : "",
+  };
+}
+
+export function formatSecondsToSrt(seconds) {
+  const totalMs = Math.max(0, Math.round(Number(seconds || 0) * 1000));
+  const hrs = Math.floor(totalMs / 3600_000);
+  const mins = Math.floor((totalMs % 3600_000) / 60_000);
+  const secs = Math.floor((totalMs % 60_000) / 1000);
+  const ms = totalMs % 1000;
+  const pad = (n, len = 2) => String(n).padStart(len, "0");
+  return `${pad(hrs)}:${pad(mins)}:${pad(secs)},${pad(ms, 3)}`;
+}
+
+export function chunksToSrt(chunks = [], fallbackText = "", durationSec = 30) {
+  const valid = (chunks || []).filter((c) => c && String(c.text || "").trim());
+  if (!valid.length && String(fallbackText || "").trim()) {
+    return `1\n00:00:00,000 --> ${formatSecondsToSrt(Math.max(2, durationSec))}\n${fallbackText.trim()}\n`;
+  }
+  return valid
+    .map((c, idx) => {
+      const start = Number(c.timestamp?.[0] ?? idx * 3);
+      const endRaw = c.timestamp?.[1];
+      const end = Number.isFinite(Number(endRaw)) ? Number(endRaw) : start + 3.5;
+      return `${idx + 1}\n${formatSecondsToSrt(start)} --> ${formatSecondsToSrt(Math.max(start + 0.5, end))}\n${String(c.text).trim()}`;
+    })
+    .join("\n\n") + (valid.length ? "\n" : "");
+}
+
+export function scoreVoiceAndAudioMetrics(samples16k, sampleRate = 16000) {
+  if (!samples16k || !samples16k.length) {
+    return {
+      rmsDb: -96,
+      peakDb: -96,
+      voiceCoveragePct: 0,
+      firstVoiceDelaySec: null,
+      maxSilenceGapSec: 0,
+      estimatedWpm: 0,
+      clipping: false,
+      analyzedSeconds: 0,
+    };
+  }
+
+  const winSize = Math.max(160, Math.round(sampleRate * 0.05)); // 50ms windows
+  const numWins = Math.floor(samples16k.length / winSize);
+  let sumSqAll = 0;
+  let peakAbs = 0;
+  const winRms = new Float32Array(numWins);
+  const winZcr = new Float32Array(numWins);
+
+  for (let w = 0; w < numWins; w++) {
+    const start = w * winSize;
+    let sq = 0;
+    let zc = 0;
+    let prev = samples16k[start];
+    for (let i = 0; i < winSize; i++) {
+      const v = samples16k[start + i];
+      const av = v < 0 ? -v : v;
+      if (av > peakAbs) peakAbs = av;
+      sq += v * v;
+      if ((v >= 0 && prev < 0) || (v < 0 && prev >= 0)) zc++;
+      prev = v;
+    }
+    sumSqAll += sq;
+    winRms[w] = Math.sqrt(sq / winSize);
+    winZcr[w] = zc / winSize;
+  }
+
+  const overallRms = Math.sqrt(sumSqAll / (numWins * winSize || 1));
+  const rmsDb = overallRms > 1e-6 ? 20 * Math.log10(overallRms) : -96;
+  const peakDb = peakAbs > 1e-6 ? 20 * Math.log10(peakAbs) : -96;
+
+  // Estimate noise floor from lower 20th percentile of windows
+  const sortedRms = Array.from(winRms).sort((a, b) => a - b);
+  const noiseFloor = sortedRms[Math.floor(sortedRms.length * 0.2)] || 0.002;
+  const speechThresh = Math.max(0.012, Math.min(0.08, noiseFloor * 2.4));
+
+  let speechWins = 0;
+  let firstVoiceWin = -1;
+  let curSilenceWins = 0;
+  let maxSilenceWins = 0;
+  let syllableOnsets = 0;
+  let prevWasSpeech = false;
+
+  for (let w = 0; w < numWins; w++) {
+    // Vocal speech sits roughly below extreme sibilant hiss ZCR and above threshold
+    const isVoice = winRms[w] >= speechThresh && winZcr[w] <= 0.45;
+    if (isVoice) {
+      speechWins++;
+      if (firstVoiceWin === -1) firstVoiceWin = w;
+      if (!prevWasSpeech) syllableOnsets++;
+      curSilenceWins = 0;
+    } else {
+      curSilenceWins++;
+      if (curSilenceWins > maxSilenceWins) maxSilenceWins = curSilenceWins;
+    }
+    prevWasSpeech = isVoice;
+  }
+
+  const analyzedSeconds = (numWins * winSize) / sampleRate;
+  const voiceCoveragePct = numWins ? Math.round((speechWins / numWins) * 100) : 0;
+  const firstVoiceDelaySec = firstVoiceWin >= 0 ? Number(((firstVoiceWin * winSize) / sampleRate).toFixed(2)) : null;
+  const maxSilenceGapSec = Number(((maxSilenceWins * winSize) / sampleRate).toFixed(2));
+
+  // Roughly ~1.8 voiced onset clusters correspond to 1 spoken word
+  const estimatedWpm =
+    speechWins > 4 && analyzedSeconds > 0
+      ? Math.min(260, Math.round((syllableOnsets / 1.45 / (analyzedSeconds / 60))))
+      : 0;
+
+  return {
+    rmsDb: Number(rmsDb.toFixed(1)),
+    peakDb: Number(peakDb.toFixed(1)),
+    voiceCoveragePct,
+    firstVoiceDelaySec,
+    maxSilenceGapSec,
+    estimatedWpm,
+    clipping: peakAbs >= 0.96,
+    analyzedSeconds: Number(analyzedSeconds.toFixed(1)),
+  };
+}
+
+export function buildAnalysisSuggestions({
+  durationSec = 0,
+  width = 1280,
+  height = 720,
+  contentKind = "video",
+  voiceCoveragePct = 0,
+  firstVoiceDelaySec = null,
+  maxSilenceGapSec = 0,
+  estimatedWpm = 0,
+  rmsDb = -20,
+  clipping = false,
+  avgBrightness = 128,
+  avgContrast = 40,
+  hookMotion = 10,
+} = {}) {
+  const suggestions = [];
+  const isVertical = height > width;
+  const format = isVertical ? "short" : contentKind;
+
+  if (durationSec > 59 && durationSec <= 105 && !isVertical) {
+    suggestions.push(
+      `Duration (${Math.round(durationSec)}s landscape) sits in the dead zone: trim to <=58s & crop 9:16 for Shorts feed OR expand past 5-8 min for long-form Browse watch time.`
+    );
+  } else if (contentKind === "short" && durationSec > 60) {
+    suggestions.push(
+      `Selected YouTube Short, but video is ${Math.round(durationSec)}s (>60s). Trimming to <=58s ensures reliable Shorts detection across all surfaces.`
+    );
+  }
+
+  if (isVertical && contentKind !== "short") {
+    suggestions.push("Video is 9:16 vertical — switch Content Format to YouTube Short.");
+  } else if (!isVertical && contentKind === "short") {
+    suggestions.push("Video is 16:9 landscape while Format is YouTube Short — export 9:16 vertical for full-screen Shorts swipe retention.");
+  }
+
+  if (firstVoiceDelaySec === null || voiceCoveragePct < 15) {
+    suggestions.push("Low speech detected (<15%). Spoken voiceover in the opening 2s lifts viewer retention cleanly — add voiceover or on-screen captions.");
+  } else {
+    if (firstVoiceDelaySec > 1.8) {
+      suggestions.push(`Voice starts at ${firstVoiceDelaySec}s — trim leading silence/intro so the spoken hook hits within 1.5s.`);
+    }
+    if (maxSilenceGapSec > 2.2) {
+      suggestions.push(`Detected ${maxSilenceGapSec}s silence gap — jump-cut dead air >1.5s to prevent Shorts/VOD drop-offs.`);
+    }
+    if (estimatedWpm > 0 && estimatedWpm < 115) {
+      suggestions.push(`Speaking pace ~${estimatedWpm} WPM feels relaxed for short clips — aim for 140–175 WPM or tighten pauses.`);
+    } else if (estimatedWpm > 185) {
+      suggestions.push(`Fast speaking pace (~${estimatedWpm} WPM) — upload auto-captions (.srt) so viewers keep up effortlessly.`);
+    }
+  }
+
+  if (rmsDb < -24) {
+    suggestions.push(`Audio loudness is quiet (${rmsDb} dBFS vs -14 LUFS YouTube target) — normalize vocal volume +6 dB before final export.`);
+  } else if (clipping) {
+    suggestions.push(`Audio peaks hit ${rmsDb}/${0} dBFS clipping — apply a -1 dB limiter to remove distortion.`);
+  }
+
+  if (avgBrightness < 65) {
+    suggestions.push("Visual frames are dark (low brightness) — brighten highlights or add glowing diagram contrast for mobile feeds.");
+  }
+  if (avgContrast < 28) {
+    suggestions.push("Low frame visual contrast — use one of the generated high-contrast 1280x720 custom thumbnails rather than an auto video frame.");
+  }
+  if (hookMotion < 5) {
+    suggestions.push("Static opening 2 seconds — add camera zoom, kinetic text, or animation in frames 0-2s to cut swipe-aways.");
+  }
+
+  if (!suggestions.length) {
+    suggestions.push("Voice pacing, audio levels, and visual hook look strong — apply the auto-optimized metadata & 1280x720 thumbnail.");
+  }
+
+  return { suggestions, recommendedFormat: format };
+}
+
+function computeFrameStats(imageData) {
+  const d = imageData.data;
+  const n = d.length / 4;
+  let sum = 0;
+  let sumSq = 0;
+  let edgeSum = 0;
+  const luma = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const idx = i * 4;
+    const y = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
+    luma[i] = y;
+    sum += y;
+    sumSq += y * y;
+    if (i > 0) edgeSum += Math.abs(y - luma[i - 1]);
+  }
+  const mean = sum / (n || 1);
+  const std = Math.sqrt(Math.max(0, sumSq / (n || 1) - mean * mean));
+  const sharpness = edgeSum / (n || 1);
+  return { brightness: mean, contrast: std, sharpness, luma };
+}
+
+export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } = {}) {
+  const url = URL.createObjectURL(fileOrBlob);
+  try {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    video.playsInline = true;
+    video.src = url;
+
+    await new Promise((resolve, reject) => {
+      video.onloadedmetadata = resolve;
+      video.onerror = () => reject(new Error("Could not decode local video metadata"));
+    });
+
+    const durationSec = Number(video.duration || 0);
+    const width = Number(video.videoWidth || 1280);
+    const height = Number(video.videoHeight || 720);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 90;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+    const sampleTimes = [];
+    const safeDur = Math.max(0.5, durationSec);
+    for (let i = 0; i < maxSamples; i++) {
+      sampleTimes.push(Math.min(safeDur - 0.1, (safeDur * (i + 0.25)) / maxSamples));
+    }
+
+    let bestScore = -1;
+    let bestTime = 0.2;
+    let prevLuma = null;
+    let hookMotion = 0;
+    let brightSum = 0;
+    let contrastSum = 0;
+
+    for (let i = 0; i < sampleTimes.length; i++) {
+      const t = sampleTimes[i];
+      video.currentTime = t;
+      await new Promise((r) => {
+        video.onseeked = r;
+      });
+      ctx.drawImage(video, 0, 0, 160, 90);
+      const stats = computeFrameStats(ctx.getImageData(0, 0, 160, 90));
+      brightSum += stats.brightness;
+      contrastSum += stats.contrast;
+      if (i === 1 && prevLuma) {
+        let diff = 0;
+        for (let p = 0; p < stats.luma.length; p++) diff += Math.abs(stats.luma[p] - prevLuma[p]);
+        hookMotion = diff / (stats.luma.length || 1);
+      }
+      prevLuma = stats.luma;
+      const frameScore = stats.contrast + stats.sharpness * 1.4 - Math.abs(stats.brightness - 135) * 0.2;
+      if (frameScore > bestScore) {
+        bestScore = frameScore;
+        bestTime = t;
+      }
+    }
+
+    // Capture full 1280x720 best frame cleanly once
+    video.currentTime = bestTime;
+    await new Promise((r) => {
+      video.onseeked = r;
+    });
+    const fullCanvas = document.createElement("canvas");
+    fullCanvas.width = 1280;
+    fullCanvas.height = 720;
+    const fCtx = fullCanvas.getContext("2d");
+    const scale = Math.max(1280 / width, 720 / height);
+    const dw = width * scale;
+    const dh = height * scale;
+    fCtx.fillStyle = "#090d16";
+    fCtx.fillRect(0, 0, 1280, 720);
+    fCtx.drawImage(video, (1280 - dw) / 2, (720 - dh) / 2, dw, dh);
+    const bestFrameDataUrl = fullCanvas.toDataURL("image/jpeg", 0.88);
+
+    return {
+      durationSec: Number(durationSec.toFixed(1)),
+      width,
+      height,
+      avgBrightness: Math.round(brightSum / sampleTimes.length),
+      avgContrast: Math.round(contrastSum / sampleTimes.length),
+      hookMotion: Math.round(hookMotion),
+      bestFrameTimeSec: Number(bestTime.toFixed(1)),
+      bestFrameDataUrl,
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function extractMono16kAudio(fileOrBlob, maxSeconds = 120) {
+  const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!AudioCtx || !globalThis.OfflineAudioContext) return null;
+
+  const arrBuf = await fileOrBlob.arrayBuffer();
+  const tempCtx = new AudioCtx();
+  let decoded;
+  try {
+    decoded = await tempCtx.decodeAudioData(arrBuf);
+  } catch {
+    return null;
+  } finally {
+    await tempCtx.close().catch(() => {});
+  }
+
+  const targetLen = Math.min(decoded.length, Math.round(maxSeconds * decoded.sampleRate));
+  const outSamples = Math.max(1, Math.round((targetLen / decoded.sampleRate) * 16000));
+  const offline = new globalThis.OfflineAudioContext(1, outSamples, 16000);
+  const src = offline.createBufferSource();
+  src.buffer = decoded;
+  src.connect(offline.destination);
+  src.start(0);
+  const rendered = await offline.startRendering();
+  return new Float32Array(rendered.getChannelData(0));
+}
+
+export async function analyzeVideoLocally(fileOrBlob, { contentKind = "video", onProgress = () => {} } = {}) {
+  const t0 = performance.now();
+  onProgress("Sampling video frames & sharpness...");
+  const vision = await readVideoMetadataAndSample(fileOrBlob);
+
+  onProgress("Analyzing voice activity, loudness & pacing...");
+  const pcm16k = await extractMono16kAudio(fileOrBlob, 90);
+  const voice = scoreVoiceAndAudioMetrics(pcm16k, 16000);
+
+  const rec = buildAnalysisSuggestions({
+    ...vision,
+    ...voice,
+    contentKind,
+  });
+
+  const elapsedSec = Number(((performance.now() - t0) / 1000).toFixed(2));
+  return {
+    ...vision,
+    ...voice,
+    ...rec,
+    pcm16k,
+    elapsedSec,
+  };
+}
+
+export function runOnDeviceSpeechAI(pcm16k, { durationSec = 30, onProgress = () => {} } = {}) {
+  if (!pcm16k || !pcm16k.length) {
+    return Promise.reject(new Error("No audio track found in attached video"));
+  }
+  const hasWebGpu = Boolean(globalThis.navigator?.gpu);
+  const ramGb = Number(globalThis.navigator?.deviceMemory || 4);
+  const dtype = ramGb <= 3 ? "q4" : "q8";
+  const device = hasWebGpu ? "webgpu" : "wasm";
+
+  // Cap audio sent to Whisper at 90s (~5.7MB Float32Array) so mobile tabs never OOM
+  const capped = pcm16k.length > 16000 * 90 ? pcm16k.slice(0, 16000 * 90) : pcm16k;
+
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("./ai-worker.js", { type: "module" });
+    const reqId = `${Date.now()}`;
+    const t0 = performance.now();
+
+    worker.addEventListener("message", (e) => {
+      const msg = e.data || {};
+      if (msg.type === "progress") {
+        onProgress(`Downloading AI speech model (${msg.progress}%)...`);
+      } else if (msg.type === "status") {
+        onProgress(msg.message);
+      } else if (msg.type === "result") {
+        worker.terminate();
+        const elapsedSec = Number(((performance.now() - t0) / 1000).toFixed(2));
+        const text = msg.text || "";
+        const words = text.split(/\s+/).filter(Boolean).length;
+        const analyzedDur = Math.min(90, Math.max(1, durationSec));
+        const realWpm = words > 0 ? Math.round((words / analyzedDur) * 60) : 0;
+        const srt = chunksToSrt(msg.chunks, text, analyzedDur);
+        resolve({
+          text,
+          chunks: msg.chunks || [],
+          srt,
+          realWpm,
+          wordCount: words,
+          elapsedSec,
+          engine: `Whisper Tiny (${dtype}, ${device})`,
+        });
+      } else if (msg.type === "error") {
+        worker.terminate();
+        reject(new Error(msg.message));
+      }
+    });
+
+    worker.addEventListener("error", (err) => {
+      worker.terminate();
+      reject(new Error(err?.message || "AI Worker execution failed"));
+    });
+
+    worker.postMessage({ id: reqId, pcm16k: capped, dtype, device });
+  });
+}

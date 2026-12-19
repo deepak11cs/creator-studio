@@ -31,11 +31,24 @@ import {
   renderHorizontalBarList,
 } from "../public/charts.js";
 import {
+  YOUTUBE_CATEGORIES,
+  THUMBNAIL_STYLES,
+  THUMBNAIL_THEMES,
+  NICHE_PRESETS,
+  buildPreUploadActionPlan,
   evaluateReachScore,
+  extractThumbnailPunchline,
   generateOptimalMetadata,
+  getNichePreset,
   optimizeTitleHook,
   splitTitleForThumbnail,
 } from "../public/reach.js";
+import {
+  buildAnalysisSuggestions,
+  chunksToSrt,
+  estimateAnalysisDuration,
+  scoreVoiceAndAudioMetrics,
+} from "../public/analyzer.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
 
@@ -297,7 +310,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.16.0");
+  assert.equal(ver.version, "0.17.0");
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);
@@ -311,7 +324,12 @@ test("optimizes reach metadata, defaults category to Education (27), and attache
 
   const thumbParts = splitTitleForThumbnail("API Gateway Architecture | EP 17", "", "video");
   assert.equal(thumbParts.badge, "EP 17");
-  assert.equal(thumbParts.headline, "API Gateway Architecture");
+  assert.equal(thumbParts.headline, "API GATEWAY ARCHITECTURE");
+
+  const vsPunch = extractThumbnailPunchline("API Gateway vs Load Balancer: Complete Guide", 5);
+  assert.equal(vsPunch.leftSide, "API GATEWAY");
+  assert.equal(vsPunch.rightSide, "LOAD BALANCER");
+  assert.equal(vsPunch.headline, "API GATEWAY VS LOAD BALANCER");
 
   const opt = generateOptimalMetadata({
     title: "EP - 16 | Virtual Nodes Fix Hotspots",
@@ -348,4 +366,80 @@ test("optimizes reach metadata, defaults category to Education (27), and attache
     playlistUrl: "https://www.youtube.com/playlist?list=PLWwzr4wyZrVs",
   });
   assert.equal(score.score, 6);
+});
+
+test("covers researched CTR presets for every category and pre-upload execution plans", () => {
+  const validStyles = new Set(THUMBNAIL_STYLES.map((s) => s.id));
+  for (const cat of YOUTUBE_CATEGORIES) {
+    const preset = getNichePreset(cat.id);
+    assert.ok(preset, `Missing preset for category ${cat.id}`);
+    assert.ok(validStyles.has(preset.recommendedStyle), `Invalid style for ${cat.id}`);
+    assert.ok(THUMBNAIL_THEMES[preset.recommendedTheme], `Invalid theme for ${cat.id}`);
+    assert.ok(preset.ctrRule.length > 20);
+    assert.ok(preset.sampleKeywords.length >= 3);
+  }
+  assert.equal(Object.keys(NICHE_PRESETS).length, YOUTUBE_CATEGORIES.length);
+
+  const sched = new Date(Date.now() + 7200_000).toISOString();
+  const plan = buildPreUploadActionPlan({
+    title: "How CDNs Serve 15ms | EP 18",
+    categoryId: "27",
+    playlistUrl: "https://www.youtube.com/playlist?list=PLWwzr4wyZrVs",
+    thumbnailDataUrl: "data:image/jpeg;base64,abc",
+    captionSrt: "1\n00:00:00,000 --> 00:00:02,000\nHello world\n",
+    scheduledAt: sched,
+    existingPosts: [{ title: "Previous Upload", scheduledAt: sched }],
+  });
+  assert.ok(plan.autoActions.some((a) => /Education/.test(a)));
+  assert.ok(plan.autoActions.some((a) => /playlist/i.test(a)));
+  assert.ok(plan.autoActions.some((a) => /\.srt captions/i.test(a)));
+  assert.ok(plan.recommendations.some((r) => /24h apart/i.test(r)));
+});
+
+test("runs local voice DSP metrics, SRT formatting, duration estimates, and reach suggestions", () => {
+  const est = estimateAnalysisDuration({
+    fileSizeBytes: 24 * 1024 * 1024,
+    durationSec: 75,
+    hardwareConcurrency: 4,
+    deviceMemory: 2,
+    hasWebGpu: false,
+  });
+  assert.match(est.fastEstimateLabel, /offline/);
+  assert.equal(est.recommendedDtype, "q4");
+  assert.match(est.lowMemoryWarning, /Low-RAM/);
+
+  // 4 seconds @ 16kHz: 2s silence, then 2s speech-band sine wave (~350Hz tone modulation)
+  const sr = 16000;
+  const pcm = new Float32Array(sr * 4);
+  for (let i = sr * 2; i < sr * 4; i++) {
+    pcm[i] = 0.25 * Math.sin((2 * Math.PI * 300 * i) / sr);
+  }
+  const metrics = scoreVoiceAndAudioMetrics(pcm, sr);
+  assert.ok(metrics.voiceCoveragePct >= 40 && metrics.voiceCoveragePct <= 60);
+  assert.ok(metrics.firstVoiceDelaySec >= 1.9 && metrics.firstVoiceDelaySec <= 2.1);
+  assert.ok(metrics.maxSilenceGapSec >= 1.9);
+  assert.equal(metrics.clipping, false);
+
+  const diag = buildAnalysisSuggestions({
+    durationSec: 76,
+    width: 1280,
+    height: 720,
+    contentKind: "video",
+    voiceCoveragePct: 50,
+    firstVoiceDelaySec: 2.0,
+    maxSilenceGapSec: 2.5,
+    estimatedWpm: 105,
+    rmsDb: -26,
+    avgBrightness: 55,
+    avgContrast: 20,
+    hookMotion: 2,
+  });
+  assert.ok(diag.suggestions.some((s) => /dead zone/i.test(s)));
+  assert.ok(diag.suggestions.some((s) => /leading silence/i.test(s)));
+  assert.ok(diag.suggestions.some((s) => /silence gap/i.test(s)));
+  assert.ok(diag.suggestions.some((s) => /quiet/i.test(s)));
+
+  const srt = chunksToSrt([{ timestamp: [0, 2.5], text: "Welcome to System Design" }]);
+  assert.match(srt, /00:00:00,000 --> 00:00:02,500/);
+  assert.match(srt, /Welcome to System Design/);
 });

@@ -125,6 +125,46 @@ async function addVideoToYouTubePlaylist(videoId, playlistId, accessToken) {
   }
 }
 
+async function uploadYouTubeCaption(videoId, captionSrt, accessToken, language = "en") {
+  const cleanSrt = String(captionSrt || "").trim();
+  if (!cleanSrt) return { ok: false, warning: "" };
+  const boundary = `cs_cap_${Date.now().toString(36)}`;
+  const metadata = {
+    snippet: {
+      videoId,
+      language,
+      name: "English Captions",
+      isDraft: false,
+    },
+  };
+  const body =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${JSON.stringify(metadata)}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: application/x-subrip\r\n\r\n` +
+    `${cleanSrt}\r\n` +
+    `--${boundary}--`;
+
+  try {
+    const res = await fetch("https://youtube.googleapis.com/upload/youtube/v3/captions?part=snippet", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      return { ok: false, warning: `Caption upload skipped: ${errData?.error?.message || `HTTP ${res.status}`}` };
+    }
+    return { ok: true, warning: "" };
+  } catch (err) {
+    return { ok: false, warning: `Caption upload skipped: ${err.message}` };
+  }
+}
+
 async function resolveUploadBlob(post) {
   if (post.mediaAssetId) {
     const media = await store.getMediaBlob(post.mediaAssetId);
@@ -201,6 +241,10 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
   if (targetPlaylistId) {
     const plRes = await addVideoToYouTubePlaylist(uploaded.id, targetPlaylistId, account.accessToken);
     if (!plRes.ok && plRes.warning) warnings.push(plRes.warning);
+  }
+  if (post.captionSrt) {
+    const capRes = await uploadYouTubeCaption(uploaded.id, post.captionSrt, account.accessToken);
+    if (!capRes.ok && capRes.warning) warnings.push(capRes.warning);
   }
 
   return {
