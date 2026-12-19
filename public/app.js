@@ -51,7 +51,7 @@ import {
   srtToPlainText,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.26.0";
+const APP_VERSION = "0.27.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -151,21 +151,16 @@ function switchTab(tab) {
 }
 
 function renderFramePickerStrip({ wrapEl, stripEl, frames = [], selectedUrl = "" }) {
-  if (!wrapEl || !stripEl) return;
+  if (!stripEl) return;
+  wrapEl?.classList.remove("hidden");
   const list = (frames || []).filter((f) => f?.dataUrl);
-  if (!list.length) {
-    wrapEl.classList.add("hidden");
-    stripEl.innerHTML = "";
-    return;
-  }
-  wrapEl.classList.remove("hidden");
   const noneSelected = !selectedUrl;
   const tiles = list
     .map((f, idx) => {
       const active = selectedUrl === f.dataUrl;
       const rankBadge = f.rank === 1 ? "#1 Best" : `#${f.rank || idx + 1}`;
       return `
-        <button class="frame-chip ${active ? "selected" : ""}" data-frame-idx="${idx}" type="button" title="${rankBadge} shot at ${f.timeSec}s (Score: ${f.score})">
+        <button class="frame-chip ${active ? "selected" : ""}" data-frame-idx="${idx}" type="button" title="${rankBadge} shot at ${f.timeSec}s">
           <img src="${f.dataUrl}" alt="Frame at ${f.timeSec}s" />
           <span class="frame-chip-rank">${rankBadge}</span>
           <span class="frame-chip-time">${f.timeSec}s</span>
@@ -174,9 +169,32 @@ function renderFramePickerStrip({ wrapEl, stripEl, frames = [], selectedUrl = ""
     })
     .join("");
   stripEl.innerHTML = `
-    <button class="frame-chip ${noneSelected ? "selected" : ""}" data-frame-idx="-1" type="button" title="Solid gradient background">None</button>
+    <button class="frame-chip ${noneSelected ? "selected" : ""}" data-frame-idx="-1" type="button" title="Solid gradient studio background">Solid Studio</button>
     ${tiles}
   `;
+}
+
+function captureCurrentVideoShotDataUrl(videoEl, contentKind = "video") {
+  if (!videoEl || !videoEl.videoWidth || !videoEl.videoHeight) return null;
+  const dims = getThumbnailDimensions(contentKind);
+  const canvas = document.createElement("canvas");
+  canvas.width = dims.width;
+  canvas.height = dims.height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const sc = Math.max(dims.width / videoEl.videoWidth, dims.height / videoEl.videoHeight);
+  const w = videoEl.videoWidth * sc;
+  const h = videoEl.videoHeight * sc;
+  ctx.fillStyle = "#090d16";
+  ctx.fillRect(0, 0, dims.width, dims.height);
+  ctx.drawImage(videoEl, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
+  return {
+    timeSec: Number((videoEl.currentTime || 0).toFixed(1)),
+    dataUrl: canvas.toDataURL("image/jpeg", 0.9),
+    score: 99,
+    rank: "Shot",
+    composition: null,
+  };
 }
 
 async function runAutoVideoAndSrtPipeline({
@@ -440,6 +458,7 @@ function getComposeThumbnailOptions() {
         frameComposition: state.selectedFrameComposition || state.lastAnalysis.frameComposition,
       }
     : null;
+  const blurAmount = Number($("thumb-blur-level")?.value ?? 14);
   return {
     title: $("post-title").value.trim(),
     hookText: $("thumb-hook")?.value.trim() || "",
@@ -449,7 +468,8 @@ function getComposeThumbnailOptions() {
     categoryId: $("post-category")?.value || "27",
     contentKind: $("post-kind")?.value || "video",
     frameDataUrl: state.selectedFrameUrl || "",
-    blurBg: Boolean($("thumb-blur-bg")?.checked),
+    blurBg: blurAmount > 0,
+    blurAmount,
     fontId: $("thumb-font")?.value || "montserrat",
     fontScale: Number($("thumb-font-scale")?.value || 1),
     textStyle: $("thumb-text-style")?.value || "editorial-glow",
@@ -634,6 +654,7 @@ function clearMediaPreview() {
   const box = $("media-preview");
   box.innerHTML = "";
   box.classList.add("hidden");
+  $("capture-video-frame-btn")?.classList.add("hidden");
 }
 
 function showMediaPreview(fileOrBlob, label) {
@@ -644,10 +665,14 @@ function showMediaPreview(fileOrBlob, label) {
   const box = $("media-preview");
   const mb = ((fileOrBlob.size || 0) / (1024 * 1024)).toFixed(2);
   box.innerHTML = `
-    <video src="${url}" controls muted playsinline></video>
-    <span class="muted">${escapeHtml(label || "Attached video")} (${mb} MB)</span>
+    <video id="compose-video-player" src="${url}" controls muted playsinline></video>
+    <div class="media-upload-row">
+      <span class="muted">${escapeHtml(label || "Attached video")} (${mb} MB)</span>
+      <button id="inline-capture-frame-btn" class="btn btn-secondary btn-xs" type="button">+ Use Paused Frame as Background</button>
+    </div>
   `;
   box.classList.remove("hidden");
+  $("capture-video-frame-btn")?.classList.remove("hidden");
 }
 
 async function refreshAll() {
@@ -1572,6 +1597,7 @@ function getOptimizerThumbnailOptions() {
           state.opt.selectedFrameComposition || state.opt.localAnalysis.frameComposition,
       }
     : null;
+  const optBlurAmount = Number($("opt-thumb-blur-level")?.value ?? 14);
   return {
     title,
     hookText: $("opt-thumb-hook")?.value.trim() || "",
@@ -1581,7 +1607,8 @@ function getOptimizerThumbnailOptions() {
     categoryId: $("opt-category")?.value || "27",
     contentKind: $("opt-kind")?.value || "video",
     frameDataUrl: state.opt.selectedFrameUrl || "",
-    blurBg: Boolean($("opt-thumb-blur-bg")?.checked),
+    blurBg: optBlurAmount > 0,
+    blurAmount: optBlurAmount,
     fontId: $("opt-thumb-font")?.value || "montserrat",
     fontScale: Number($("opt-thumb-font-scale")?.value || 1),
     textStyle: $("opt-thumb-text-style")?.value || "editorial-glow",
@@ -1887,7 +1914,12 @@ async function openVideoOptimizer(accountId, videoId) {
   $("opt-caption-srt").value = "";
   $("opt-caption-srt").classList.add("hidden");
   $("opt-download-srt-btn")?.classList.add("hidden");
-  $("opt-thumb-frame-picker-wrap")?.classList.add("hidden");
+  renderFramePickerStrip({
+    wrapEl: $("opt-thumb-frame-picker-wrap"),
+    stripEl: $("opt-thumb-frame-strip"),
+    frames: [],
+    selectedUrl: "",
+  });
   $("opt-local-video-input").value = "";
   $("opt-analyze-voice-btn").classList.add("hidden");
   $("opt-transcribe-ai-btn").classList.add("hidden");
@@ -2126,11 +2158,63 @@ function wireEvents() {
   });
   $("load-playlists-btn").addEventListener("click", () => loadChannelPlaylists(true));
 
-  for (const id of ["thumb-style", "thumb-theme", "thumb-blur-bg", "thumb-font", "thumb-font-scale", "thumb-text-style"]) {
+  for (const id of ["thumb-style", "thumb-theme", "thumb-blur-level", "thumb-font", "thumb-font-scale", "thumb-text-style"]) {
     $(id)?.addEventListener("change", () => {
       if ($("post-title").value.trim()) generateComposeThumbnail();
     });
   }
+
+  const addComposeBgFrame = async (shot) => {
+    if (!shot?.dataUrl) return;
+    if (!state.lastAnalysis) state.lastAnalysis = { sampledFrames: [] };
+    const existing = state.lastAnalysis.sampledFrames || [];
+    state.lastAnalysis.sampledFrames = [shot, ...existing].slice(0, 8);
+    state.selectedFrameUrl = shot.dataUrl;
+    state.selectedFrameComposition = shot.composition || null;
+    renderFramePickerStrip({
+      wrapEl: $("thumb-frame-picker-wrap"),
+      stripEl: $("thumb-frame-strip"),
+      frames: state.lastAnalysis.sampledFrames,
+      selectedUrl: state.selectedFrameUrl,
+    });
+    refreshComposeRecommendations(false);
+    if ($("post-title").value.trim()) {
+      await generateComposeThumbnailVariations();
+    } else {
+      showToast("Background shot added — enter a title to generate thumbnail");
+    }
+  };
+
+  $("capture-video-frame-btn")?.addEventListener("click", async () => {
+    const vid = $("compose-video-player");
+    const shot = captureCurrentVideoShotDataUrl(vid, $("post-kind")?.value || "video");
+    if (!shot) return showToast("Play or pause the video player first", true);
+    await addComposeBgFrame(shot);
+    showToast(`Captured shot at ${shot.timeSec}s as thumbnail background`);
+  });
+
+  $("media-preview")?.addEventListener("click", async (e) => {
+    if (e.target.id !== "inline-capture-frame-btn") return;
+    const vid = $("compose-video-player");
+    const shot = captureCurrentVideoShotDataUrl(vid, $("post-kind")?.value || "video");
+    if (!shot) return showToast("Video still loading — wait a second", true);
+    await addComposeBgFrame(shot);
+    showToast(`Captured shot at ${shot.timeSec}s as thumbnail background`);
+  });
+
+  $("thumb-bg-file-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageFileToCanvasDataUrl(file, $("post-kind")?.value || "video");
+      await addComposeBgFrame({ timeSec: 0, dataUrl, score: 99, rank: "Custom", composition: null });
+      showToast("Added background shot to thumbnail generator");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      e.target.value = "";
+    }
+  });
   $("thumb-variants-strip")?.addEventListener("click", (e) => {
     const card = e.target.closest?.("[data-variant-idx]");
     if (!card) return;
@@ -2514,7 +2598,12 @@ function wireEvents() {
       if ($("post-caption-srt")) $("post-caption-srt").value = "";
       $("ai-captions-details")?.classList.add("hidden");
       $("download-srt-btn")?.classList.add("hidden");
-      $("thumb-frame-picker-wrap")?.classList.add("hidden");
+      renderFramePickerStrip({
+        wrapEl: $("thumb-frame-picker-wrap"),
+        stripEl: $("thumb-frame-strip"),
+        frames: [],
+        selectedUrl: "",
+      });
       renderAnalysisOutput(null);
       showMediaPreview(file, saved.filename);
       refreshVideoEstimate(file);
@@ -2742,11 +2831,36 @@ function wireEvents() {
   for (const id of ["opt-title", "opt-tags", "opt-description"]) {
     $(id)?.addEventListener("input", refreshOptimizerAudit);
   }
-  for (const id of ["opt-thumb-style", "opt-thumb-theme", "opt-thumb-blur-bg", "opt-thumb-font", "opt-thumb-font-scale", "opt-thumb-text-style"]) {
+  for (const id of ["opt-thumb-style", "opt-thumb-theme", "opt-thumb-blur-level", "opt-thumb-font", "opt-thumb-font-scale", "opt-thumb-text-style"]) {
     $(id)?.addEventListener("change", () => {
       if ($("opt-thumbnail-data").value || state.opt.selectedFrameUrl) generateOptimizerThumbnail();
     });
   }
+  $("opt-thumb-bg-file-input")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageFileToCanvasDataUrl(file, $("opt-kind")?.value || "video");
+      const shot = { timeSec: 0, dataUrl, score: 99, rank: "Custom", composition: null };
+      if (!state.opt.localAnalysis) state.opt.localAnalysis = { sampledFrames: [] };
+      state.opt.localAnalysis.sampledFrames = [shot, ...(state.opt.localAnalysis.sampledFrames || [])].slice(0, 8);
+      state.opt.selectedFrameUrl = dataUrl;
+      state.opt.selectedFrameComposition = null;
+      renderFramePickerStrip({
+        wrapEl: $("opt-thumb-frame-picker-wrap"),
+        stripEl: $("opt-thumb-frame-strip"),
+        frames: state.opt.localAnalysis.sampledFrames,
+        selectedUrl: dataUrl,
+      });
+      refreshOptimizerAudit();
+      await generateOptimizerThumbnailVariations();
+      showToast("Added custom background shot to thumbnail");
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      e.target.value = "";
+    }
+  });
   $("opt-thumb-variants-strip")?.addEventListener("click", (e) => {
     const card = e.target.closest?.("[data-variant-idx]");
     if (!card) return;
@@ -2837,7 +2951,12 @@ function wireEvents() {
     $("opt-analyze-voice-btn")?.classList.toggle("hidden", !file);
     $("opt-transcribe-ai-btn")?.classList.toggle("hidden", !file);
     $("opt-download-srt-btn")?.classList.add("hidden");
-    $("opt-thumb-frame-picker-wrap")?.classList.add("hidden");
+    renderFramePickerStrip({
+      wrapEl: $("opt-thumb-frame-picker-wrap"),
+      stripEl: $("opt-thumb-frame-strip"),
+      frames: [],
+      selectedUrl: "",
+    });
     if (!file) {
       $("opt-ai-estimate").textContent = "";
       return;

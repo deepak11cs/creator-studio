@@ -328,7 +328,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.26.0");
+  assert.equal(ver.version, "0.27.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");

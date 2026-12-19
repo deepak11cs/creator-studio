@@ -1067,28 +1067,29 @@ async function drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, bl
       applyCanvasColorBoost(
         ctx,
         {
-          brightness: Math.max(0.55, (ai?.frameBoost?.brightness || 1) * 0.72),
-          contrast: ai?.frameBoost?.contrast || 1.12,
-          saturate: Math.min(1.5, (ai?.frameBoost?.saturate || 1.1) * 1.15),
+          brightness: Math.max(0.76, (ai?.frameBoost?.brightness || 1) * 0.88),
+          contrast: Math.max(1.08, ai?.frameBoost?.contrast || 1.12),
+          saturate: Math.min(1.5, (ai?.frameBoost?.saturate || 1.12) * 1.15),
         },
         blurAmount
       );
       ctx.drawImage(img, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
-    } else {
-      // Smooth downscale -> upscale fallback when ctx.filter is unavailable
+    } else if (blurAmount > 0) {
       const off = document.createElement("canvas");
-      off.width = 48;
-      off.height = 27;
+      off.width = 64;
+      off.height = 36;
       const octx = off.getContext("2d");
-      octx?.drawImage(img, 0, 0, 48, 27);
+      octx?.drawImage(img, 0, 0, 64, 36);
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(off, 0, 0, dims.width, dims.height);
+    } else {
+      ctx.drawImage(img, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
     }
     ctx.restore();
-    // Frosted dark gradient veil so foreground typography retains ultra-high CTR contrast
+    // Balanced dark gradient scrim so video background radiates clearly while text keeps crisp contrast
     const veil = ctx.createLinearGradient(0, 0, dims.width, dims.height);
-    veil.addColorStop(0, "rgba(6, 9, 18, 0.56)");
-    veil.addColorStop(1, "rgba(9, 13, 28, 0.72)");
+    veil.addColorStop(0, "rgba(6, 9, 18, 0.36)");
+    veil.addColorStop(1, "rgba(9, 13, 28, 0.54)");
     ctx.fillStyle = veil;
     ctx.fillRect(0, 0, dims.width, dims.height);
     rendered = true;
@@ -1098,11 +1099,11 @@ async function drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, bl
 
 function drawVsEmblem(ctx, x, y, radius, fontSize) {
   ctx.save();
-  ctx.shadowColor = "#fde047";
-  ctx.shadowBlur = 24;
+  ctx.shadowColor = "rgba(253,224,71,0.55)";
+  ctx.shadowBlur = 20;
   ctx.fillStyle = "#090d16";
   ctx.strokeStyle = "#fde047";
-  ctx.lineWidth = Math.max(8, Math.round(radius * 0.14));
+  ctx.lineWidth = Math.max(5, Math.round(radius * 0.12));
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fill();
@@ -1111,10 +1112,10 @@ function drawVsEmblem(ctx, x, y, radius, fontSize) {
 
   ctx.save();
   ctx.fillStyle = "#fde047";
-  ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
+  ctx.font = makeCanvasFont(fontSize, THUMBNAIL_FONTS.montserrat, "900");
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("VS", x, y + 3);
+  ctx.fillText("VS", x, y + 2);
   ctx.restore();
 }
 
@@ -1170,10 +1171,10 @@ export async function generateCustomThumbnailDataUrl({
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, dims.width, dims.height);
 
-  // Optional blurred video screen behind non-hero-frame styles
-  const hasBlurredBg = Boolean(blurBg && frameDataUrl && style !== "video-frame");
+  // Render selected video frame behind ANY style (blurred when blurBg=true, crisp ambient when blurBg=false)
+  const hasBlurredBg = Boolean(frameDataUrl && style !== "video-frame");
   if (hasBlurredBg) {
-    await drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, blurAmount);
+    await drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, blurBg ? Math.max(4, Number(blurAmount) || 14) : 0);
   }
 
   if (style === "video-frame" && frameDataUrl) {
@@ -1270,7 +1271,7 @@ export async function generateCustomThumbnailDataUrl({
       parts.compareItems && parts.compareItems.length >= 3
         ? parts.compareItems.slice(0, 3)
         : null;
-    const panelAlpha = hasBlurredBg ? 0.66 : 0.94;
+    const panelAlpha = hasBlurredBg ? 0.52 : 0.94;
 
     if (compareList && isShort) {
       const bandColors = [
@@ -1298,12 +1299,15 @@ export async function generateCustomThumbnailDataUrl({
         ctx.lineTo(dims.width, divY);
         ctx.stroke();
       }
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 175, palette, 1.2, "center", fontSpec);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 165, palette, 1.2, "center", fontSpec);
       compareList.forEach((term, idx) => {
-        const fs = fitFontSizeToLines(ctx, term, 900, scaleFs(104), 48, 2, fontSpec);
+        const fs = fitFontSizeToLines(ctx, term, 900, scaleFs(96), 44, 2, fontSpec, textStyle);
+        const sp = computeTextSpacing(fs, fontSpec, textStyle);
         ctx.font = makeCanvasFont(fs, fontSpec);
-        const lines = wrapLines(ctx, term, 900, 2);
-        const yPos = idx === 0 ? 310 : Math.round(idx * bandH + bandH * 0.36);
+        const lines = wrapLines(ctx, term, 900, 2, sp);
+        const blockH = lines.length > 0 ? (lines.length - 1) * sp.lineHeight + fs : fs;
+        const bandMid = idx === 0 ? 395 : idx * bandH + bandH / 2;
+        const yPos = Math.round(bandMid - blockH / 2);
         drawOutlinedHeadline(ctx, lines, dims.width / 2, yPos, fs, bandColors[idx][2], {
           centered: true,
           fontSpec,
@@ -1344,11 +1348,13 @@ export async function generateCustomThumbnailDataUrl({
       drawPillBadge(ctx, parts.badge, dims.width / 2, 42, palette, 0.96, "center", fontSpec);
       compareList.forEach((term, idx) => {
         const centerX = colW * idx + colW / 2;
-        drawPillBadge(ctx, `#${idx + 1}`, centerX, 165, { pillBg: "#0f172a", pillText: colColors[idx][2] }, 0.72, "center", fontSpec);
-        const fs = fitFontSizeToLines(ctx, term, colW - 68, scaleFs(68), 32, 3, fontSpec);
+        drawPillBadge(ctx, `#${idx + 1}`, centerX, 152, { pillBg: "#0f172a", pillText: colColors[idx][2] }, 0.72, "center", fontSpec);
+        const fs = fitFontSizeToLines(ctx, term, colW - 72, scaleFs(64), 32, 3, fontSpec, textStyle);
+        const sp = computeTextSpacing(fs, fontSpec, textStyle);
+        const headY = 152 + Math.round(sp.badgeHeight * 0.72) + sp.sectionGap + 12;
         ctx.font = makeCanvasFont(fs, fontSpec);
-        const lines = wrapLines(ctx, term, colW - 68, 3);
-        drawOutlinedHeadline(ctx, lines, centerX, 295, fs, colColors[idx][2], {
+        const lines = wrapLines(ctx, term, colW - 72, 3, sp);
+        drawOutlinedHeadline(ctx, lines, centerX, headY, fs, colColors[idx][2], {
           centered: true,
           fontSpec,
           textStyle,
@@ -1385,18 +1391,21 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(dims.width, 860);
       ctx.stroke();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 245, palette, 1.25, "center", fontSpec);
-      const topFs = fitFontSizeToLines(ctx, parts.leftSide, 860, scaleFs(98), 48, 2, fontSpec);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 235, palette, 1.25, "center", fontSpec);
+      const topFs = fitFontSizeToLines(ctx, parts.leftSide, 860, scaleFs(94), 46, 2, fontSpec, textStyle);
+      const topSp = computeTextSpacing(topFs, fontSpec, textStyle);
+      const topY = 235 + Math.round(topSp.badgeHeight * 1.25) + topSp.sectionGap + 18;
       ctx.font = makeCanvasFont(topFs, fontSpec);
-      const topLines = wrapLines(ctx, parts.leftSide, 860, 2);
-      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 420, topFs, "#fca5a5", { centered: true, fontSpec, textStyle });
+      const topLines = wrapLines(ctx, parts.leftSide, 860, 2, topSp);
+      drawOutlinedHeadline(ctx, topLines, dims.width / 2, topY, topFs, "#fca5a5", { centered: true, fontSpec, textStyle });
 
       drawVsEmblem(ctx, dims.width / 2, 940, 82, 58);
 
-      const botFs = fitFontSizeToLines(ctx, parts.rightSide, 860, scaleFs(98), 48, 2, fontSpec);
+      const botFs = fitFontSizeToLines(ctx, parts.rightSide, 860, scaleFs(94), 46, 2, fontSpec, textStyle);
+      const botSp = computeTextSpacing(botFs, fontSpec, textStyle);
       ctx.font = makeCanvasFont(botFs, fontSpec);
-      const botLines = wrapLines(ctx, parts.rightSide, 860, 2);
-      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1095, botFs, "#86efac", { centered: true, fontSpec, textStyle });
+      const botLines = wrapLines(ctx, parts.rightSide, 860, 2, botSp);
+      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1110, botFs, "#86efac", { centered: true, fontSpec, textStyle });
     } else {
       ctx.save();
       ctx.globalAlpha = panelAlpha;
@@ -1428,18 +1437,22 @@ export async function generateCustomThumbnailDataUrl({
 
       drawVsEmblem(ctx, 635, 360, 60, 42);
 
-      drawPillBadge(ctx, parts.badge, 56, 56, palette, 1.0, "left", fontSpec);
-      drawPillBadge(ctx, "OPTION A", 56, 148, { pillBg: "#dc2626", pillText: "#fff" }, 0.72, "left", fontSpec);
-      const lFs = fitFontSizeToLines(ctx, parts.leftSide, 480, scaleFs(72), 38, 3, fontSpec);
+      drawPillBadge(ctx, parts.badge, 56, 54, palette, 1.0, "left", fontSpec);
+      drawPillBadge(ctx, "OPTION A", 56, 138, { pillBg: "#dc2626", pillText: "#fff" }, 0.72, "left", fontSpec);
+      const lFs = fitFontSizeToLines(ctx, parts.leftSide, 480, scaleFs(70), 36, 3, fontSpec, textStyle);
+      const lSp = computeTextSpacing(lFs, fontSpec, textStyle);
+      const leftHeadY = 138 + Math.round(lSp.badgeHeight * 0.72) + lSp.sectionGap;
       ctx.font = makeCanvasFont(lFs, fontSpec);
-      const leftLines = wrapLines(ctx, parts.leftSide, 480, 3);
-      drawOutlinedHeadline(ctx, leftLines, 56, 228, lFs, "#fca5a5", { fontSpec, textStyle });
+      const leftLines = wrapLines(ctx, parts.leftSide, 480, 3, lSp);
+      drawOutlinedHeadline(ctx, leftLines, 56, leftHeadY, lFs, "#fca5a5", { fontSpec, textStyle });
 
-      drawPillBadge(ctx, "OPTION B", 745, 148, { pillBg: "#16a34a", pillText: "#fff" }, 0.72, "left", fontSpec);
-      const rFs = fitFontSizeToLines(ctx, parts.rightSide, 480, scaleFs(72), 38, 3, fontSpec);
+      drawPillBadge(ctx, "OPTION B", 745, 138, { pillBg: "#16a34a", pillText: "#fff" }, 0.72, "left", fontSpec);
+      const rFs = fitFontSizeToLines(ctx, parts.rightSide, 480, scaleFs(70), 36, 3, fontSpec, textStyle);
+      const rSp = computeTextSpacing(rFs, fontSpec, textStyle);
+      const rightHeadY = 138 + Math.round(rSp.badgeHeight * 0.72) + rSp.sectionGap;
       ctx.font = makeCanvasFont(rFs, fontSpec);
-      const rightLines = wrapLines(ctx, parts.rightSide, 480, 3);
-      drawOutlinedHeadline(ctx, rightLines, 745, 228, rFs, "#fde047", { fontSpec, textStyle });
+      const rightLines = wrapLines(ctx, parts.rightSide, 480, 3, rSp);
+      drawOutlinedHeadline(ctx, rightLines, 745, rightHeadY, rFs, "#fde047", { fontSpec, textStyle });
     }
   } else if (style === "big-stat") {
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);

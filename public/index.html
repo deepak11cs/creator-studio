@@ -52,7 +52,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.26.0",
+          "softwareVersion": "0.27.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -359,15 +359,26 @@
                   </select>
                 </div>
               </div>
-              <div id="thumb-frame-picker-wrap" class="hidden" style="margin-top:6px">
-                <div class="targets-header">
-                  <label style="font-size:0.78rem">Best 5 Suggested Video Shots (tap to set background)</label>
-                  <label class="inline-check" style="margin:0;font-size:0.76rem">
-                    <input id="thumb-blur-bg" type="checkbox" checked />
-                    <span>Blur selected shot behind thumbnail</span>
-                  </label>
+              <div id="thumb-frame-picker-wrap" style="margin-top:6px">
+                <div class="targets-header" style="flex-wrap:wrap;gap:6px">
+                  <label style="font-size:0.78rem">Thumbnail Background (Video Shots / Custom Shot)</label>
+                  <div class="badges">
+                    <select id="thumb-blur-level" aria-label="Background blur level" style="width:auto;padding:3px 8px;font-size:0.74rem">
+                      <option value="0">Sharp (0px blur)</option>
+                      <option value="6">Soft Blur (6px)</option>
+                      <option value="14" selected>Cinematic Blur (14px)</option>
+                      <option value="24">Deep Blur (24px)</option>
+                    </select>
+                    <button id="capture-video-frame-btn" class="btn btn-secondary btn-xs hidden" type="button">+ Capture Current Video Shot</button>
+                    <label class="btn btn-ghost btn-xs" style="cursor:pointer">
+                      + Add Bg Shot
+                      <input id="thumb-bg-file-input" type="file" accept="image/*" class="hidden" />
+                    </label>
+                  </div>
                 </div>
-                <div id="thumb-frame-strip" class="frame-strip" aria-label="Select best video shot"></div>
+                <div id="thumb-frame-strip" class="frame-strip" aria-label="Select thumbnail background shot">
+                  <button class="frame-chip selected" data-frame-idx="-1" type="button">Solid Studio</button>
+                </div>
               </div>
               <div class="media-upload-row" style="margin-top:4px">
                 <button id="gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate 1280×720</button>
@@ -569,7 +580,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.26.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.27.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -782,15 +793,25 @@
             </select>
           </div>
         </div>
-        <div id="opt-thumb-frame-picker-wrap" class="hidden" style="margin-top:6px">
-          <div class="targets-header">
-            <label style="font-size:0.78rem">Best 5 Suggested Video Shots (tap to set background)</label>
-            <label class="inline-check" style="margin:0;font-size:0.76rem">
-              <input id="opt-thumb-blur-bg" type="checkbox" checked />
-              <span>Blur selected shot behind thumbnail</span>
-            </label>
+        <div id="opt-thumb-frame-picker-wrap" style="margin-top:6px">
+          <div class="targets-header" style="flex-wrap:wrap;gap:6px">
+            <label style="font-size:0.78rem">Thumbnail Background (Video Shots / Custom Shot)</label>
+            <div class="badges">
+              <select id="opt-thumb-blur-level" aria-label="Background blur level" style="width:auto;padding:3px 8px;font-size:0.74rem">
+                <option value="0">Sharp (0px blur)</option>
+                <option value="6">Soft Blur (6px)</option>
+                <option value="14" selected>Cinematic Blur (14px)</option>
+                <option value="24">Deep Blur (24px)</option>
+              </select>
+              <label class="btn btn-ghost btn-xs" style="cursor:pointer">
+                + Add Bg Shot
+                <input id="opt-thumb-bg-file-input" type="file" accept="image/*" class="hidden" />
+              </label>
+            </div>
           </div>
-          <div id="opt-thumb-frame-strip" class="frame-strip" aria-label="Select best video shot"></div>
+          <div id="opt-thumb-frame-strip" class="frame-strip" aria-label="Select thumbnail background shot">
+            <button class="frame-chip selected" data-frame-idx="-1" type="button">Solid Studio</button>
+          </div>
         </div>
         <div class="media-upload-row" style="margin-top:4px">
           <button id="opt-gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate New Thumbnail</button>
