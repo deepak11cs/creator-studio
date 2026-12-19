@@ -613,3 +613,60 @@ export async function fetchPlaylistsWithMembership(accountId) {
 
   return { playlists, videoPlaylistsMap };
 }
+
+export function getYouTubeKeyframeCandidates(videoId, durationSec = 60) {
+  if (!videoId) return [];
+  const dur = Math.max(4, Number(durationSec) || 60);
+  return [
+    { label: "Shot 1 (25%)", timeSec: Number((dur * 0.25).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/1.jpg` },
+    { label: "Shot 2 (50%)", timeSec: Number((dur * 0.5).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/2.jpg` },
+    { label: "Shot 3 (75%)", timeSec: Number((dur * 0.75).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/3.jpg` },
+    { label: "HD Frame", timeSec: 0, url: `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg` },
+    { label: "Default", timeSec: Number((dur * 0.1).toFixed(1)), url: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` },
+  ];
+}
+
+export async function fetchYouTubeVideoCaptionSrt(accountId, videoId) {
+  const acc = await store.getAccountWithSecret(accountId);
+  if (!acc || isTokenExpired(acc) || !acc.accessToken || !videoId) {
+    return { srt: "", source: "none", reason: "Token missing or expired" };
+  }
+  try {
+    const listRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/captions?part=snippet&videoId=${encodeURIComponent(videoId)}`,
+      { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+    );
+    if (listRes.status === 401) {
+      await markAccountTokenExpired(acc);
+      return { srt: "", source: "none", reason: "Session expired" };
+    }
+    if (!listRes.ok) {
+      return { srt: "", source: "none", reason: `Captions list HTTP ${listRes.status}` };
+    }
+    const listData = await listRes.json();
+    const items = listData.items || [];
+    if (!items.length) {
+      return { srt: "", source: "none", reason: "No YouTube caption tracks yet" };
+    }
+    const chosen =
+      items.find((t) => String(t.snippet?.language || "").startsWith("en") && t.snippet?.trackKind !== "ASR") ||
+      items.find((t) => String(t.snippet?.language || "").startsWith("en")) ||
+      items[0];
+    const dlRes = await fetch(
+      `https://www.googleapis.com/youtube/v3/captions/${encodeURIComponent(chosen.id)}?tfmt=srt`,
+      { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+    );
+    if (!dlRes.ok) {
+      return { srt: "", source: "none", reason: `Captions download HTTP ${dlRes.status}` };
+    }
+    const srt = await dlRes.text();
+    return {
+      srt: String(srt || "").trim(),
+      source: "youtube-captions",
+      language: chosen.snippet?.language || "en",
+      trackKind: chosen.snippet?.trackKind || "",
+    };
+  } catch (err) {
+    return { srt: "", source: "none", reason: err.message };
+  }
+}

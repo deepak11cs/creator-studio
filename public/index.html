@@ -52,7 +52,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.25.0",
+          "softwareVersion": "0.26.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -569,7 +569,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.25.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.26.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -650,11 +650,15 @@
         <ul id="opt-suggestions-list" class="plan-list"></ul>
 
         <div class="media-box" style="margin-top:6px">
-          <label style="font-size:0.8rem">Optional: Attach Local Video File for On-Device Voice, Silence &amp; Whisper .SRT AI Analysis</label>
-          <div class="media-upload-row">
-            <input id="opt-local-video-input" type="file" accept="video/*" />
+          <div class="targets-header">
+            <label style="font-size:0.8rem">Video Captions (.srt) &amp; Frame Shot Analysis</label>
+            <a id="opt-studio-dl-link" class="btn btn-ghost btn-xs hidden" target="_blank" rel="noopener">Download MP4 in YT Studio</a>
           </div>
-          <div id="opt-ai-estimate" class="muted" style="font-size:0.76rem"></div>
+          <div class="media-upload-row">
+            <button id="opt-fetch-yt-srt-btn" class="btn btn-primary btn-xs" type="button">Fetch YouTube .SRT &amp; Shots</button>
+            <input id="opt-local-video-input" type="file" accept="video/*" title="Attach MP4 for full 12-frame & Whisper AI .srt scan" />
+          </div>
+          <div id="opt-ai-estimate" class="muted" style="font-size:0.76rem">Automatically scans YouTube shots &amp; captions. Attach MP4 (or download from YT Studio) for full 12-frame &amp; local Whisper AI analysis.</div>
           <div class="media-upload-row">
             <button id="opt-analyze-voice-btn" class="btn btn-secondary btn-xs hidden" type="button">Analyze Voice &amp; Frames (Fast)</button>
             <button id="opt-transcribe-ai-btn" class="btn btn-secondary btn-xs hidden" type="button">Run Whisper AI (.srt Captions)</button>

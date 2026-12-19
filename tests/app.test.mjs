@@ -25,6 +25,7 @@ import {
   fetchYouTubeVideosPage,
   filterPostsByAccount,
   formatCompactNumber,
+  getYouTubeKeyframeCandidates,
   mergeVideoItems,
   paginateList,
 } from "../public/metrics.js";
@@ -42,6 +43,7 @@ import {
   NICHE_PRESETS,
   appendPlaylistsToDescription,
   buildPreUploadActionPlan,
+  computeTextSpacing,
   evaluateReachScore,
   extractThumbnailPunchline,
   generateOptimalMetadata,
@@ -57,11 +59,13 @@ import {
   analyzeFrameComposition,
   analyzePublishedVideoAudit,
   buildAnalysisSuggestions,
+  buildDraftSrtFromText,
   chunksToSrt,
   estimateAnalysisDuration,
   parseIsoDurationToSeconds,
   scoreVoiceAndAudioMetrics,
   selectTopBestShots,
+  srtToPlainText,
 } from "../public/analyzer.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
@@ -324,7 +328,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.25.0");
+  assert.equal(ver.version, "0.26.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -746,4 +750,24 @@ test("selects top 5 best ranked shots from video candidates and defines 5 font/s
   assert.equal(styles.size, 5);
   assert.ok(THUMBNAIL_FONTS.montserrat && THUMBNAIL_FONTS.anton && THUMBNAIL_FONTS.bebas);
   assert.equal(typeof generateThumbnailVariations, "function");
+});
+
+test("computes proportional text spacing by font size and parses/builds uploaded video SRT & keyframe URLs", () => {
+  const sm = computeTextSpacing(48, THUMBNAIL_FONTS.montserrat, "editorial-glow");
+  const lg = computeTextSpacing(104, THUMBNAIL_FONTS.anton, "pill-pop");
+  assert.ok(lg.wordGap > sm.wordGap);
+  assert.ok(lg.lineHeight > sm.lineHeight);
+  assert.ok(lg.sectionGap > sm.sectionGap);
+  assert.ok(lg.pillPadX > 0);
+  assert.ok(lg.letterSpacingPx > sm.letterSpacingPx);
+
+  const srt = buildDraftSrtFromText("0:00 Intro\n0:35 WebSockets Architecture\n1:40 SSE vs Polling", 120);
+  assert.match(srt, /00:00:00,000 --> 00:00:35,000/);
+  assert.match(srt, /WebSockets Architecture/);
+  const plain = srtToPlainText(srt);
+  assert.equal(plain, "Intro WebSockets Architecture SSE vs Polling");
+
+  const frames = getYouTubeKeyframeCandidates("abc123", 80);
+  assert.equal(frames.length, 5);
+  assert.match(frames[0].url, /i\.ytimg\.com\/vi\/abc123\/1\.jpg/);
 });

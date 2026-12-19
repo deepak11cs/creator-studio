@@ -151,6 +151,62 @@ export function chunksToSrt(chunks = [], fallbackText = "", durationSec = 30) {
     .join("\n\n") + (valid.length ? "\n" : "");
 }
 
+export function srtToPlainText(srt = "") {
+  return String(srt || "")
+    .replace(/\r/g, "")
+    .split("\n")
+    .filter((ln) => {
+      const t = ln.trim();
+      return t && !/^\d+$/.test(t) && !/^\d{2}:\d{2}:\d{2}[.,]\d{3}\s*-->/.test(t);
+    })
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildDraftSrtFromText(text = "", durationSec = 60, fallbackTitle = "") {
+  const safeDur = Math.max(10, Number(durationSec) || 60);
+  const rawLines = String(text || "")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter((s) => s && !/^https?:\/\//i.test(s) && !/^#/.test(s) && !/^•\s+/.test(s));
+
+  const stamped = [];
+  for (const line of rawLines) {
+    const m = line.match(/^(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\s*[|\-–—:]?\s*(.+)$/);
+    if (m) {
+      const secs = (Number(m[1] || 0) * 3600) + Number(m[2]) * 60 + Number(m[3]);
+      if (m[4].trim()) stamped.push({ time: secs, text: m[4].trim() });
+    }
+  }
+  if (stamped.length >= 2) {
+    stamped.sort((a, b) => a.time - b.time);
+    return stamped
+      .map((c, idx) => {
+        const start = c.time;
+        const end = idx < stamped.length - 1 ? Math.max(start + 1.5, stamped[idx + 1].time) : Math.max(start + 3, safeDur);
+        return `${idx + 1}\n${formatSecondsToSrt(start)} --> ${formatSecondsToSrt(end)}\n${c.text}`;
+      })
+      .join("\n\n") + "\n";
+  }
+
+  const prose = rawLines.join(" ").trim() || String(fallbackTitle || "Video notes").trim();
+  const sentences = prose
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 14);
+  if (!sentences.length) return "";
+  const sliceDur = Math.max(2, safeDur / sentences.length);
+  return sentences
+    .map((s, idx) => {
+      const start = idx * sliceDur;
+      const end = Math.min(safeDur, start + sliceDur);
+      return `${idx + 1}\n${formatSecondsToSrt(start)} --> ${formatSecondsToSrt(Math.max(start + 1, end))}\n${s}`;
+    })
+    .join("\n\n") + "\n";
+}
+
 export function scoreVoiceAndAudioMetrics(samples16k, sampleRate = 16000) {
   if (!samples16k || !samples16k.length) {
     return {
@@ -593,6 +649,73 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 12 }
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+export async function scoreRemoteImageFrames(imageEntries = [], durationSec = 60) {
+  if (typeof document === "undefined") {
+    return { sampledFrames: [], bestFrameDataUrl: "", frameComposition: null, avgBrightness: 128, avgContrast: 40 };
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = 160;
+  canvas.height = 90;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const candidates = [];
+  let brightSum = 0;
+  let contrastSum = 0;
+
+  for (const entry of imageEntries || []) {
+    if (!entry?.url) continue;
+    const loaded = await new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = entry.url;
+    });
+    // Skip YouTube 120x90 grey missing-maxres placeholder when naturalWidth is tiny
+    if (!loaded || loaded.naturalWidth <= 120) continue;
+    try {
+      ctx.clearRect(0, 0, 160, 90);
+      ctx.drawImage(loaded, 0, 0, 160, 90);
+      const stats = computeFrameStats(ctx.getImageData(0, 0, 160, 90));
+      brightSum += stats.brightness;
+      contrastSum += stats.contrast;
+      const frameScore =
+        stats.contrast +
+        stats.sharpness * 1.4 +
+        (stats.avgSaturation || 0) * 28 -
+        Math.abs(stats.brightness - 135) * 0.2;
+
+      const outCanvas = document.createElement("canvas");
+      outCanvas.width = loaded.naturalWidth;
+      outCanvas.height = loaded.naturalHeight;
+      const oCtx = outCanvas.getContext("2d");
+      oCtx.drawImage(loaded, 0, 0);
+      const dataUrl = outCanvas.toDataURL("image/jpeg", 0.9);
+      candidates.push({
+        timeSec: Number((entry.timeSec || 0).toFixed(1)),
+        label: entry.label || "",
+        dataUrl,
+        score: Math.round(frameScore),
+        composition: {
+          safeTextZone: stats.safeTextZone,
+          safeVerticalZone: stats.safeVerticalZone,
+          focusPoint: stats.focusPoint,
+          dominantTone: stats.dominantTone,
+          avgSaturation: stats.avgSaturation,
+        },
+      });
+    } catch {}
+  }
+
+  const topShots = selectTopBestShots(candidates, 5, durationSec);
+  return {
+    sampledFrames: topShots,
+    bestFrameDataUrl: topShots[0]?.dataUrl || "",
+    frameComposition: topShots[0]?.composition || null,
+    avgBrightness: candidates.length ? Math.round(brightSum / candidates.length) : 128,
+    avgContrast: candidates.length ? Math.round(contrastSum / candidates.length) : 40,
+  };
 }
 
 export async function extractMono16kAudio(fileOrBlob, maxSeconds = 120) {

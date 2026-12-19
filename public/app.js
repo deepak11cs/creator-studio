@@ -12,9 +12,11 @@ import {
   buildTopContentSeries,
   fetchAllChannelPlaylists,
   fetchPlaylistsWithMembership,
+  fetchYouTubeVideoCaptionSrt,
   fetchYouTubeVideoDetails,
   filterPostsByAccount,
   formatCompactNumber,
+  getYouTubeKeyframeCandidates,
   loadNextYouTubeVideosPage,
   paginateList,
   refreshAllAccountMetrics,
@@ -41,12 +43,15 @@ import {
 import {
   analyzePublishedVideoAudit,
   analyzeVideoLocally,
+  buildDraftSrtFromText,
   estimateAnalysisDuration,
   parseIsoDurationToSeconds,
   runOnDeviceSpeechAI,
+  scoreRemoteImageFrames,
+  srtToPlainText,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.25.0";
+const APP_VERSION = "0.26.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -1604,6 +1609,158 @@ async function generateOptimizerThumbnailVariations() {
   return variants;
 }
 
+async function applyOptimizerAnalysis(a) {
+  state.opt.localAnalysis = a;
+  state.opt.selectedFrameUrl = a.bestFrameDataUrl || "";
+  state.opt.selectedFrameComposition = a.frameComposition || null;
+  renderFramePickerStrip({
+    wrapEl: $("opt-thumb-frame-picker-wrap"),
+    stripEl: $("opt-thumb-frame-strip"),
+    frames: a.sampledFrames || [],
+    selectedUrl: state.opt.selectedFrameUrl,
+  });
+  if (a.voiceCoveragePct !== undefined) {
+    $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
+  }
+  renderThumbnailRecommendations({
+    barEl: $("opt-thumb-rec-bar"),
+    hookInput: $("opt-thumb-hook"),
+    badgeInput: $("opt-thumb-badge"),
+    styleSelect: $("opt-thumb-style"),
+    themeSelect: $("opt-thumb-theme"),
+    title: $("opt-title").value,
+    categoryId: $("opt-category").value,
+    contentKind: $("opt-kind")?.value || "video",
+    hasFrame: Boolean(state.opt.selectedFrameUrl),
+    analysis: a,
+    transcriptText: state.opt.transcriptText,
+    applyDefaults: true,
+  });
+  refreshOptimizerAudit();
+  await generateOptimizerThumbnailVariations();
+}
+
+async function applyOptimizerSrt(a, aiRes) {
+  state.opt.transcriptText = aiRes.text;
+  $("opt-caption-srt").value = aiRes.srt;
+  $("opt-caption-srt").classList.remove("hidden");
+  $("opt-download-srt-btn")?.classList.remove("hidden");
+  if (aiRes.wordCount) {
+    $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
+  }
+  renderThumbnailRecommendations({
+    barEl: $("opt-thumb-rec-bar"),
+    hookInput: $("opt-thumb-hook"),
+    badgeInput: $("opt-thumb-badge"),
+    styleSelect: $("opt-thumb-style"),
+    themeSelect: $("opt-thumb-theme"),
+    title: $("opt-title").value,
+    categoryId: $("opt-category").value,
+    contentKind: $("opt-kind")?.value || "video",
+    hasFrame: Boolean(state.opt.selectedFrameUrl),
+    analysis: a,
+    transcriptText: aiRes.text,
+    applyDefaults: true,
+  });
+  refreshOptimizerAudit();
+  await generateOptimizerThumbnailVariations();
+}
+
+async function runOptimizerScan(file, runSrt) {
+  $("opt-ai-status").textContent = "Scanning frames & voice...";
+  try {
+    const { analysis, aiRes } = await runAutoVideoAndSrtPipeline({
+      blob: file,
+      contentKind: $("opt-kind")?.value || "video",
+      autoSrt: runSrt,
+      onProgress: (m) => {
+        $("opt-ai-status").textContent = m;
+      },
+      onAnalysisDone: (a) => applyOptimizerAnalysis(a),
+      onSrtDone: (a, res) => applyOptimizerSrt(a, res),
+      onSrtFailed: (err) => {
+        $("opt-ai-status").textContent = `Scan done · .srt skipped (${err.message})`;
+      },
+    });
+    if (aiRes) {
+      showToast(`Local .srt captions & AI-styled thumbnail ready (${aiRes.elapsedSec}s)`);
+    } else if (!runSrt) {
+      showToast(`Voice & ${analysis.sampledFrames?.length || 1} screens scanned (${analysis.elapsedSec}s)`);
+    }
+  } catch (err) {
+    $("opt-ai-status").textContent = err.message;
+    showToast(err.message, true);
+  }
+}
+
+async function fetchUploadedVideoAssets(accountId, videoId, videoData, durSec) {
+  const studioLink = $("opt-studio-dl-link");
+  if (studioLink && videoId) {
+    studioLink.href = `https://studio.youtube.com/video/${encodeURIComponent(videoId)}/edit`;
+    studioLink.classList.remove("hidden");
+  }
+
+  // 1. If this video was uploaded via Creator Studio on this device, load its local Blob automatically
+  const matchedPost = state.posts.find(
+    (p) => p.mediaAssetId && (p.targets || []).some((t) => t.remotePostId === videoId)
+  );
+  if (matchedPost?.mediaAssetId) {
+    try {
+      const media = await store.getMedia(matchedPost.mediaAssetId);
+      if (media?.blob) {
+        state.opt.localBlob = media.blob;
+        $("opt-analyze-voice-btn")?.classList.remove("hidden");
+        $("opt-transcribe-ai-btn")?.classList.remove("hidden");
+        $("opt-ai-status").textContent = `Found saved local video (${media.filename}) — running full scan...`;
+        await runOptimizerScan(media.blob, true);
+        return;
+      }
+    } catch {}
+  }
+
+  // 2. Otherwise fetch public YouTube keyframes (CORS enabled) + YouTube Captions API .srt track in parallel
+  $("opt-ai-status").textContent = "Fetching YouTube video shots & captions (.srt)...";
+  const [frameScan, capRes] = await Promise.all([
+    scoreRemoteImageFrames(getYouTubeKeyframeCandidates(videoId, durSec), durSec),
+    fetchYouTubeVideoCaptionSrt(accountId, videoId),
+  ]);
+
+  let resolvedSrt = capRes?.srt || "";
+  let statusNotes = [];
+  if (frameScan.sampledFrames?.length) {
+    statusNotes.push(`Found ${frameScan.sampledFrames.length} YT video shots`);
+  }
+  if (resolvedSrt) {
+    state.opt.transcriptText = srtToPlainText(resolvedSrt);
+    $("opt-caption-srt").value = resolvedSrt;
+    $("opt-caption-srt").classList.remove("hidden");
+    $("opt-download-srt-btn")?.classList.remove("hidden");
+    statusNotes.push(`Loaded ${capRes.language || ""} .srt captions from YouTube`);
+  } else {
+    const draftSrt = buildDraftSrtFromText(videoData?.description || "", durSec, videoData?.title || "");
+    if (draftSrt) {
+      resolvedSrt = draftSrt;
+      state.opt.transcriptText = srtToPlainText(draftSrt);
+      $("opt-caption-srt").value = draftSrt;
+      $("opt-caption-srt").classList.remove("hidden");
+      $("opt-download-srt-btn")?.classList.remove("hidden");
+      statusNotes.push("Draft .srt built from chapters/notes (attach MP4 for Whisper voice .srt)");
+    } else {
+      statusNotes.push("Download MP4 from YT Studio to scan 12 shots & Whisper .srt");
+    }
+  }
+
+  $("opt-ai-status").textContent = statusNotes.join(" · ");
+  await applyOptimizerAnalysis({
+    durationSec: durSec,
+    avgBrightness: frameScan.avgBrightness,
+    avgContrast: frameScan.avgContrast,
+    bestFrameDataUrl: frameScan.bestFrameDataUrl,
+    sampledFrames: frameScan.sampledFrames,
+    frameComposition: frameScan.frameComposition,
+  });
+}
+
 function renderOptimizerPlaylistsGrid() {
   const grid = $("opt-playlists-grid");
   if (!grid) return;
@@ -1779,6 +1936,7 @@ async function openVideoOptimizer(accountId, videoId) {
 
     renderOptimizerPlaylistsGrid();
     refreshOptimizerAudit();
+    await fetchUploadedVideoAssets(accountId, videoId, videoData, durSec);
   } catch (err) {
     $("opt-modal-sub").textContent = err.message;
     showToast(err.message, true);
@@ -2663,83 +2821,11 @@ function wireEvents() {
     showToast("Keeping current YouTube thumbnail");
   });
 
-  const applyOptimizerAnalysis = async (a) => {
-    state.opt.localAnalysis = a;
-    state.opt.selectedFrameUrl = a.bestFrameDataUrl || "";
-    state.opt.selectedFrameComposition = a.frameComposition || null;
-    renderFramePickerStrip({
-      wrapEl: $("opt-thumb-frame-picker-wrap"),
-      stripEl: $("opt-thumb-frame-strip"),
-      frames: a.sampledFrames || [],
-      selectedUrl: state.opt.selectedFrameUrl,
-    });
-    $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
-    renderThumbnailRecommendations({
-      barEl: $("opt-thumb-rec-bar"),
-      hookInput: $("opt-thumb-hook"),
-      badgeInput: $("opt-thumb-badge"),
-      styleSelect: $("opt-thumb-style"),
-      themeSelect: $("opt-thumb-theme"),
-      title: $("opt-title").value,
-      categoryId: $("opt-category").value,
-      contentKind: $("opt-kind")?.value || "video",
-      hasFrame: Boolean(state.opt.selectedFrameUrl),
-      analysis: a,
-      transcriptText: state.opt.transcriptText,
-      applyDefaults: true,
-    });
-    refreshOptimizerAudit();
-    await generateOptimizerThumbnailVariations();
-  };
-
-  const applyOptimizerSrt = async (a, aiRes) => {
-    state.opt.transcriptText = aiRes.text;
-    $("opt-caption-srt").value = aiRes.srt;
-    $("opt-caption-srt").classList.remove("hidden");
-    $("opt-download-srt-btn")?.classList.remove("hidden");
-    $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
-    renderThumbnailRecommendations({
-      barEl: $("opt-thumb-rec-bar"),
-      hookInput: $("opt-thumb-hook"),
-      badgeInput: $("opt-thumb-badge"),
-      styleSelect: $("opt-thumb-style"),
-      themeSelect: $("opt-thumb-theme"),
-      title: $("opt-title").value,
-      categoryId: $("opt-category").value,
-      contentKind: $("opt-kind")?.value || "video",
-      hasFrame: Boolean(state.opt.selectedFrameUrl),
-      analysis: a,
-      transcriptText: aiRes.text,
-      applyDefaults: true,
-    });
-    refreshOptimizerAudit();
-    await generateOptimizerThumbnailVariations();
-  };
-
-  const runOptimizerScan = async (file, runSrt) => {
-    $("opt-ai-status").textContent = "Scanning frames & voice...";
-    try {
-      const { analysis, aiRes } = await runAutoVideoAndSrtPipeline({
-        blob: file,
-        contentKind: $("opt-kind")?.value || "video",
-        autoSrt: runSrt,
-        onProgress: (m) => { $("opt-ai-status").textContent = m; },
-        onAnalysisDone: (a) => applyOptimizerAnalysis(a),
-        onSrtDone: (a, res) => applyOptimizerSrt(a, res),
-        onSrtFailed: (err) => {
-          $("opt-ai-status").textContent = `Scan done · .srt skipped (${err.message})`;
-        },
-      });
-      if (aiRes) {
-        showToast(`Local .srt captions & AI-styled thumbnail ready (${aiRes.elapsedSec}s)`);
-      } else if (!runSrt) {
-        showToast(`Voice & ${analysis.sampledFrames?.length || 1} screens scanned (${analysis.elapsedSec}s)`);
-      }
-    } catch (err) {
-      $("opt-ai-status").textContent = err.message;
-      showToast(err.message, true);
-    }
-  };
+  $("opt-fetch-yt-srt-btn")?.addEventListener("click", async () => {
+    if (!state.opt.videoData || !state.opt.videoId) return;
+    const durSec = parseIsoDurationToSeconds(state.opt.videoData.durationIso);
+    await fetchUploadedVideoAssets(state.opt.accountId, state.opt.videoId, state.opt.videoData, durSec);
+  });
 
   $("opt-local-video-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];

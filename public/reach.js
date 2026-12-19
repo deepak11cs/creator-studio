@@ -367,13 +367,48 @@ export function splitTitleForThumbnail(rawTitle, customBadge = "", contentKind =
   };
 }
 
-function wrapLines(ctx, text, maxWidth, maxLines = 3) {
+export function computeTextSpacing(fontSize, fontSpec = {}, textStyle = "editorial-glow") {
+  const fs = Math.max(16, Number(fontSize) || 64);
+  const condensed = fontSpec?.id === "anton" || fontSpec?.id === "bebas" || fontSpec?.id === "oswald";
+  const letterSpacingPx = condensed
+    ? Math.max(1.5, Number((fs * 0.025).toFixed(1)))
+    : Math.max(0.5, Number((fs * 0.01).toFixed(1)));
+  const wordGap = Math.round(fs * (condensed ? 0.30 : 0.25));
+  const pillPadX = textStyle === "pill-pop" ? Math.round(fs * 0.16) : 0;
+  const lineFactor = Math.max(1.16, (fontSpec?.lineHeight || 1.08) + 0.11);
+  const lineHeight = Math.round(
+    fs * (textStyle === "pill-pop" || textStyle === "glass-plate" ? lineFactor + 0.06 : lineFactor)
+  );
+  const sectionGap = Math.round(fs * 0.36);
+  const badgeHeight = 46;
+  return { letterSpacingPx, wordGap, pillPadX, lineHeight, sectionGap, badgeHeight };
+}
+
+function measureSpacedLineWidth(ctx, line, spacing, highlightAllFn = () => false) {
+  const words = String(line || "").split(/\s+/).filter(Boolean);
+  let width = 0;
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    const wW = ctx.measureText(w).width;
+    const isHl = highlightAllFn(w);
+    width += wW + (isHl ? spacing.pillPadX * 2 : 0);
+    if (i < words.length - 1) width += spacing.wordGap;
+  }
+  return width;
+}
+
+function wrapLines(ctx, text, maxWidth, maxLines = 3, spacing = null) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
   const lines = [];
   let line = "";
   for (const w of words) {
     const candidate = line ? `${line} ${w}` : w;
-    if (ctx.measureText(candidate).width <= maxWidth) {
+    const width = spacing
+      ? measureSpacedLineWidth(ctx, candidate, spacing, (wd) =>
+          POWER_WORD_RE.test(wd.replace(/[^a-z0-9%]/gi, ""))
+        )
+      : ctx.measureText(candidate).width;
+    if (width <= maxWidth) {
       line = candidate;
     } else {
       if (line) lines.push(line);
@@ -772,19 +807,26 @@ function drawOutlinedHeadline(
 ) {
   ctx.save();
   const f = typeof fontSpec === "string" ? resolveFontSpec(fontSpec) : fontSpec || THUMBNAIL_FONTS.montserrat;
+  const sp = computeTextSpacing(fontSize, f, textStyle);
   ctx.font = makeCanvasFont(fontSize, f);
+  if ("letterSpacing" in ctx) ctx.letterSpacing = `${sp.letterSpacingPx}px`;
   ctx.textBaseline = "top";
   const resolvedAlign = align || (centered ? "center" : "left");
-  const lh = fontSize * (f.lineHeight || 1.08);
+  const lh = sp.lineHeight;
   let y = startY;
   const anyPowerWord = lines.some((ln) =>
     ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, "")))
   );
 
-  // Compute bounding box if glass-plate or accent-stripe textStyle is active
-  const lineWidths = lines.map((ln) => ctx.measureText(ln).width);
+  // Measure actual spaced width per line for crisp alignment & frosted box padding
+  const lineWidths = lines.map((ln, idx) =>
+    measureSpacedLineWidth(ctx, ln, sp, (w) => {
+      const bare = w.replace(/[^a-z0-9%]/gi, "");
+      return anyPowerWord ? POWER_WORD_RE.test(bare) : idx === lines.length - 1;
+    })
+  );
   const maxBlockW = Math.max(0, ...lineWidths);
-  const totalBlockH = lines.length * lh;
+  const totalBlockH = lines.length > 0 ? (lines.length - 1) * lh + fontSize : 0;
   const blockLeft =
     resolvedAlign === "center"
       ? x - maxBlockW / 2
@@ -793,12 +835,14 @@ function drawOutlinedHeadline(
         : x;
 
   if (textStyle === "glass-plate" && lines.length) {
+    const padX = Math.round(fontSize * 0.34);
+    const padY = Math.round(fontSize * 0.24);
     ctx.save();
     ctx.shadowColor = "rgba(0,0,0,0.65)";
     ctx.shadowBlur = 28;
     ctx.fillStyle = "rgba(8, 12, 24, 0.62)";
     ctx.beginPath();
-    ctx.roundRect(blockLeft - 24, startY - 16, maxBlockW + 48, totalBlockH + 24, 20);
+    ctx.roundRect(blockLeft - padX, startY - padY, maxBlockW + padX * 2, totalBlockH + padY * 2, 20);
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.strokeStyle = "rgba(255,255,255,0.18)";
@@ -806,7 +850,8 @@ function drawOutlinedHeadline(
     ctx.stroke();
     ctx.restore();
   } else if (textStyle === "accent-stripe" && lines.length && resolvedAlign !== "center") {
-    const stripeX = resolvedAlign === "right" ? blockLeft + maxBlockW + 18 : blockLeft - 24;
+    const barGap = Math.round(fontSize * 0.28);
+    const stripeX = resolvedAlign === "right" ? blockLeft + maxBlockW + barGap : blockLeft - barGap - 8;
     ctx.save();
     const sGrad = ctx.createLinearGradient(0, startY, 0, startY + totalBlockH);
     sGrad.addColorStop(0, accentColor);
@@ -815,7 +860,7 @@ function drawOutlinedHeadline(
     ctx.shadowColor = accentColor;
     ctx.shadowBlur = 14;
     ctx.beginPath();
-    ctx.roundRect(stripeX, startY + 4, 8, Math.max(24, totalBlockH - 12), 4);
+    ctx.roundRect(stripeX, startY + 4, 8, Math.max(24, totalBlockH - 8), 4);
     ctx.fill();
     ctx.restore();
   }
@@ -826,25 +871,28 @@ function drawOutlinedHeadline(
     let curX = x;
     if (resolvedAlign === "center") curX = x - totalW / 2;
     else if (resolvedAlign === "right") curX = x - totalW;
-    const spaceW = ctx.measureText(" ").width;
 
-    for (const w of words) {
+    for (let wi = 0; wi < words.length; wi++) {
+      const w = words[wi];
       const bare = w.replace(/[^a-z0-9%]/gi, "");
       const highlight = anyPowerWord ? POWER_WORD_RE.test(bare) : i === lines.length - 1;
       const wWidth = ctx.measureText(w).width;
 
       if (highlight && textStyle === "pill-pop") {
+        const px = sp.pillPadX;
+        const py = Math.round(fontSize * 0.08);
         ctx.save();
         ctx.shadowColor = accentColor;
         ctx.shadowBlur = 18;
         ctx.fillStyle = accentColor;
         ctx.beginPath();
-        ctx.roundRect(curX - 10, y + fontSize * 0.04, wWidth + 20, fontSize * 0.94, 12);
+        ctx.roundRect(curX, y - py * 0.3, wWidth + px * 2, fontSize + py, 12);
         ctx.fill();
         ctx.restore();
 
         ctx.fillStyle = "#090d16";
-        ctx.fillText(w, curX, y);
+        ctx.fillText(w, curX + px, y);
+        curX += wWidth + px * 2 + sp.wordGap;
       } else {
         ctx.save();
         ctx.shadowColor = highlight ? "rgba(0,0,0,0.85)" : "rgba(0,0,0,0.88)";
@@ -867,10 +915,14 @@ function drawOutlinedHeadline(
           ctx.fillStyle = accentColor;
           ctx.fillText(w, curX, y);
           if (textStyle === "editorial-glow") {
-            // Sleek accent underline bar beneath focal word
             ctx.shadowBlur = 12;
             ctx.shadowOffsetY = 0;
-            ctx.fillRect(curX, y + fontSize * 0.94, wWidth, Math.max(5, Math.round(fontSize * 0.07)));
+            ctx.fillRect(
+              curX,
+              y + fontSize * 0.98,
+              wWidth,
+              Math.max(5, Math.round(fontSize * 0.075))
+            );
           }
         } else {
           const textGrad = ctx.createLinearGradient(0, y, 0, y + fontSize);
@@ -881,8 +933,8 @@ function drawOutlinedHeadline(
           ctx.fillText(w, curX, y);
         }
         ctx.restore();
+        curX += wWidth + sp.wordGap;
       }
-      curX += wWidth + spaceW;
     }
     y += lh;
   }
@@ -978,15 +1030,28 @@ function applyCanvasColorBoost(ctx, boost = { brightness: 1.04, contrast: 1.1, s
   }
 }
 
-function fitFontSizeToLines(ctx, text, maxWidth, startFs, minFs = 38, maxLines = 3, fontSpec = THUMBNAIL_FONTS.montserrat) {
+function fitFontSizeToLines(
+  ctx,
+  text,
+  maxWidth,
+  startFs,
+  minFs = 36,
+  maxLines = 3,
+  fontSpec = THUMBNAIL_FONTS.montserrat,
+  textStyle = "editorial-glow"
+) {
   for (let fs = startFs; fs >= minFs; fs -= 4) {
     ctx.font = makeCanvasFont(fs, fontSpec);
+    const sp = computeTextSpacing(fs, fontSpec, textStyle);
+    if ("letterSpacing" in ctx) ctx.letterSpacing = `${sp.letterSpacingPx}px`;
     const words = String(text || "").split(/\s+/).filter(Boolean);
-    const anyTooWide = words.some((w) => ctx.measureText(w).width > maxWidth * 0.96);
-    if (!anyTooWide && wrapLines(ctx, text, maxWidth, maxLines).length <= maxLines) {
+    const anyTooWide = words.some((w) => ctx.measureText(w).width + sp.pillPadX * 2 > maxWidth * 0.94);
+    if (!anyTooWide && wrapLines(ctx, text, maxWidth * 0.96, maxLines, sp).length <= maxLines) {
+      if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
       return fs;
     }
   }
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
   return minFs;
 }
 
@@ -1143,8 +1208,7 @@ export async function generateCustomThumbnailDataUrl({
 
       drawSpotlightRing(ctx, fx, textOnBottom ? Math.min(820, Math.max(360, fy)) : Math.max(980, fy), 135, palette.accent2);
 
-      const badgeY = textOnBottom ? 930 : 250;
-      const headY = textOnBottom ? 1050 : 370;
+      const badgeY = textOnBottom ? 930 : 240;
       drawPillBadge(ctx, parts.badge, dims.width / 2, badgeY, palette, 1.28, "center", fontSpec);
       const fs = fitFontSizeToLines(
         ctx,
@@ -1153,10 +1217,13 @@ export async function generateCustomThumbnailDataUrl({
         scaleFs(displayHeadline.length > 24 ? 92 : 108),
         48,
         3,
-        fontSpec
+        fontSpec,
+        textStyle
       );
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = badgeY + Math.round(sp.badgeHeight * 1.28) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 880, 3);
+      const lines = wrapLines(ctx, displayHeadline, 880, 3, sp);
       drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, {
         centered: true,
         fontSpec,
@@ -1185,11 +1252,14 @@ export async function generateCustomThumbnailDataUrl({
         scaleFs(displayHeadline.length > 26 ? 78 : 92),
         44,
         3,
-        fontSpec
+        fontSpec,
+        textStyle
       );
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = 68 + sp.badgeHeight + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 700, 3);
-      drawOutlinedHeadline(ctx, lines, edgeX, 168, fs, palette.accent2, {
+      const lines = wrapLines(ctx, displayHeadline, 700, 3, sp);
+      drawOutlinedHeadline(ctx, lines, edgeX, headY, fs, palette.accent2, {
         align,
         fontSpec,
         textStyle,
@@ -1375,47 +1445,55 @@ export async function generateCustomThumbnailDataUrl({
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
     drawAmbientGlows(ctx, dims.width, dims.height, palette, 0.3, 0.36);
     if (isShort) {
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 250, palette, 1.3, "center", fontSpec);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 240, palette, 1.3, "center", fontSpec);
 
+      const statFs = scaleFs(210);
+      const statY = 340;
       ctx.save();
-      ctx.font = makeCanvasFont(scaleFs(220), fontSpec);
+      ctx.font = makeCanvasFont(statFs, fontSpec);
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
       ctx.shadowColor = "rgba(0,0,0,0.72)";
       ctx.shadowBlur = 24;
-      const statGrad = ctx.createLinearGradient(0, 375, 0, 620);
+      const statGrad = ctx.createLinearGradient(0, statY, 0, statY + statFs);
       statGrad.addColorStop(0, "#ffffff");
       statGrad.addColorStop(0.45, palette.accent2);
       statGrad.addColorStop(1, palette.accent);
       ctx.fillStyle = statGrad;
-      ctx.fillText(parts.bigStat, dims.width / 2, 375);
+      ctx.fillText(parts.bigStat, dims.width / 2, statY);
       ctx.restore();
 
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 880, scaleFs(90), 46, 3, fontSpec);
+      const fs = fitFontSizeToLines(ctx, displayHeadline, 880, scaleFs(90), 46, 3, fontSpec, textStyle);
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = statY + Math.round(statFs * 0.96) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 690, fs, palette.accent2, { centered: true, fontSpec, textStyle });
-      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1280, 1.05);
+      const lines = wrapLines(ctx, displayHeadline, 880, 3, sp);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true, fontSpec, textStyle });
+      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, Math.max(1280, headY + lines.length * sp.lineHeight + 210), 1.05);
     } else {
       drawPillBadge(ctx, parts.badge, 72, 62, palette, 1.0, "left", fontSpec);
 
+      const statFs = scaleFs(168);
+      const statY = 136;
       ctx.save();
-      ctx.font = makeCanvasFont(scaleFs(178), fontSpec);
+      ctx.font = makeCanvasFont(statFs, fontSpec);
       ctx.textBaseline = "top";
       ctx.shadowColor = "rgba(0,0,0,0.72)";
       ctx.shadowBlur = 24;
-      const statGrad = ctx.createLinearGradient(0, 145, 0, 340);
+      const statGrad = ctx.createLinearGradient(0, statY, 0, statY + statFs);
       statGrad.addColorStop(0, "#ffffff");
       statGrad.addColorStop(0.42, palette.accent2);
       statGrad.addColorStop(1, palette.accent);
       ctx.fillStyle = statGrad;
-      ctx.fillText(parts.bigStat, 72, 140);
+      ctx.fillText(parts.bigStat, 72, statY);
       ctx.restore();
 
-      const fs = fitFontSizeToLines(ctx, displayHeadline, 720, scaleFs(72), 42, 2, fontSpec);
+      const fs = fitFontSizeToLines(ctx, displayHeadline, 720, scaleFs(72), 42, 2, fontSpec, textStyle);
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = Math.min(410, statY + Math.round(statFs * 0.96) + sp.sectionGap);
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 720, 2);
-      drawOutlinedHeadline(ctx, lines, 72, 382, fs, palette.accent2, { fontSpec, textStyle });
+      const lines = wrapLines(ctx, displayHeadline, 720, 2, sp);
+      drawOutlinedHeadline(ctx, lines, 72, headY, fs, palette.accent2, { fontSpec, textStyle });
       drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
     }
   } else if (style === "minimal-pro") {
@@ -1438,7 +1516,7 @@ export async function generateCustomThumbnailDataUrl({
       ctx.roundRect(120, 286, 840, 7, 4);
       ctx.fill();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 345, palette, 1.3, "center", fontSpec);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 340, palette, 1.3, "center", fontSpec);
       const fs = fitFontSizeToLines(
         ctx,
         displayHeadline,
@@ -1446,11 +1524,14 @@ export async function generateCustomThumbnailDataUrl({
         scaleFs(displayHeadline.length > 26 ? 90 : 104),
         48,
         4,
-        fontSpec
+        fontSpec,
+        textStyle
       );
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = 340 + Math.round(sp.badgeHeight * 1.3) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 820, 4);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 515, fs, palette.accent2, { centered: true, fontSpec, textStyle });
+      const lines = wrapLines(ctx, displayHeadline, 820, 4, sp);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true, fontSpec, textStyle });
     } else {
       ctx.save();
       ctx.shadowColor = "rgba(0,0,0,0.58)";
@@ -1480,18 +1561,21 @@ export async function generateCustomThumbnailDataUrl({
         scaleFs(displayHeadline.length > 26 ? 74 : 88),
         44,
         3,
-        fontSpec
+        fontSpec,
+        textStyle
       );
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = 100 + sp.badgeHeight + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 980, 3);
-      drawOutlinedHeadline(ctx, lines, 120, 200, fs, palette.accent2, { fontSpec, textStyle });
+      const lines = wrapLines(ctx, displayHeadline, 980, 3, sp);
+      drawOutlinedHeadline(ctx, lines, 120, headY, fs, palette.accent2, { fontSpec, textStyle });
     }
   } else {
     // proof-card (clean studio backdrop + glossy glass card with live shot or niche visual)
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
     drawAmbientGlows(ctx, dims.width, dims.height, palette, isShort ? 0.5 : 0.78, isShort ? 0.65 : 0.45);
     if (isShort) {
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 255, palette, 1.3, "center", fontSpec);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 245, palette, 1.3, "center", fontSpec);
       const fs = fitFontSizeToLines(
         ctx,
         displayHeadline,
@@ -1499,11 +1583,14 @@ export async function generateCustomThumbnailDataUrl({
         scaleFs(displayHeadline.length > 24 ? 90 : 106),
         48,
         3,
-        fontSpec
+        fontSpec,
+        textStyle
       );
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = 245 + Math.round(sp.badgeHeight * 1.3) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 395, fs, palette.accent2, { centered: true, fontSpec, textStyle });
+      const lines = wrapLines(ctx, displayHeadline, 880, 3, sp);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true, fontSpec, textStyle });
 
       if (frameDataUrl) {
         await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
@@ -1541,11 +1628,14 @@ export async function generateCustomThumbnailDataUrl({
         scaleFs(displayHeadline.length > 26 ? 72 : 84),
         42,
         3,
-        fontSpec
+        fontSpec,
+        textStyle
       );
+      const sp = computeTextSpacing(fs, fontSpec, textStyle);
+      const headY = 64 + sp.badgeHeight + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
-      const lines = wrapLines(ctx, displayHeadline, 690, 3);
-      drawOutlinedHeadline(ctx, lines, 72, 168, fs, palette.accent2, { fontSpec, textStyle });
+      const lines = wrapLines(ctx, displayHeadline, 690, 3, sp);
+      drawOutlinedHeadline(ctx, lines, 72, headY, fs, palette.accent2, { fontSpec, textStyle });
 
       if (frameDataUrl) {
         await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
