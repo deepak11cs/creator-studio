@@ -44,7 +44,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.21.0";
+const APP_VERSION = "0.22.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -241,7 +241,8 @@ function renderThumbnailRecommendations({
     if (badgeInput && !badgeInput.value.trim()) badgeInput.value = rec.recommendedBadge;
   }
   barEl.classList.remove("hidden");
-  const reasonText = rec.reasons?.[0] ? `<span class="muted" style="font-size:0.74rem">${escapeHtml(rec.reasons[0])}</span>` : "";
+  const aiSummary = (rec.reasons || []).slice(0, 2).join(" · ");
+  const reasonText = aiSummary ? `<span class="muted" style="font-size:0.74rem">${escapeHtml(aiSummary)}</span>` : "";
   barEl.innerHTML = `
     <button class="tag-chip" data-rec-hook="${escapeHtml(rec.recommendedHook)}" type="button">Hook: "${escapeHtml(rec.recommendedHook)}"</button>
     <button class="tag-chip" data-rec-badge="${escapeHtml(rec.recommendedBadge)}" type="button">Badge: "${escapeHtml(rec.recommendedBadge)}"</button>
@@ -348,6 +349,8 @@ async function generateComposeThumbnail() {
     categoryId: $("post-category")?.value || "27",
     contentKind: $("post-kind")?.value || "video",
     frameDataUrl: state.lastAnalysis?.bestFrameDataUrl || "",
+    analysis: state.lastAnalysis,
+    transcriptText: state.transcriptText,
   });
   setThumbnailDataUrl(dataUrl);
   return dataUrl;
@@ -1421,6 +1424,8 @@ async function generateOptimizerThumbnail() {
     categoryId: $("opt-category")?.value || "27",
     contentKind,
     frameDataUrl: state.opt.localAnalysis?.bestFrameDataUrl || "",
+    analysis: state.opt.localAnalysis,
+    transcriptText: state.opt.transcriptText,
   });
   setOptimizerThumbnail(dataUrl);
   return dataUrl;
@@ -1870,6 +1875,8 @@ function wireEvents() {
       categoryId: opt.categoryId,
       contentKind: kind,
       hasFrame: Boolean(state.lastAnalysis?.bestFrameDataUrl),
+      analysis: state.lastAnalysis,
+      transcriptText: state.transcriptText,
     });
     $("thumb-style").value = rec.style;
     $("thumb-theme").value = rec.theme;
@@ -1899,8 +1906,9 @@ function wireEvents() {
       refreshVideoEstimate(blob, analysis.durationSec);
       renderAnalysisOutput(analysis);
       refreshComposeRecommendations(true);
+      if ($("post-title").value.trim()) await generateComposeThumbnail();
       renderUploadPlanBox();
-      showToast(`Voice & frame scan done (${analysis.elapsedSec}s) — hook & badge updated`);
+      showToast(`Voice & frame scan done (${analysis.elapsedSec}s) — AI styled thumbnail updated`);
     } catch (err) {
       pill.textContent = "Failed";
       pill.className = "pill pill-err";
@@ -1941,8 +1949,9 @@ function wireEvents() {
       pill.className = "pill pill-ok";
       renderAnalysisOutput(state.lastAnalysis, aiRes);
       refreshComposeRecommendations(true);
+      if ($("post-title").value.trim()) await generateComposeThumbnail();
       renderUploadPlanBox();
-      showToast(`Whisper AI finished (${aiRes.elapsedSec}s) — spoken tags, hook & .srt updated`);
+      showToast(`Whisper AI finished (${aiRes.elapsedSec}s) — thumbnail, spoken tags & .srt updated`);
     } catch (err) {
       pill.textContent = "AI Unavailable";
       pill.className = "pill pill-warn";
@@ -2424,7 +2433,8 @@ function wireEvents() {
         applyDefaults: true,
       });
       refreshOptimizerAudit();
-      showToast(`Generated .srt captions & spoken hook suggestions in ${aiRes.elapsedSec}s`);
+      await generateOptimizerThumbnail();
+      showToast(`Generated .srt captions, spoken hook & AI-styled thumbnail in ${aiRes.elapsedSec}s`);
     } catch (err) {
       $("opt-ai-status").textContent = err.message;
       showToast(err.message, true);

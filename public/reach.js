@@ -288,9 +288,16 @@ export function recommendThumbnailConfig({
 } = {}) {
   const preset = getNichePreset(categoryId);
   const clean = String(title || "").trim();
+  const transcriptSnippet = String(transcriptText || "").slice(0, 260);
+  const combinedText = `${clean} ${transcriptSnippet}`.trim();
   const dur = Number(analysis?.durationSec || 0);
   const wpm = Number(analysis?.realWpm || analysis?.estimatedWpm || 0);
   const firstVoiceDelay = analysis?.firstVoiceDelaySec;
+  const comp = analysis?.frameComposition || null;
+  const avgBrightness = Number(analysis?.avgBrightness ?? 128);
+  const avgContrast = Number(analysis?.avgContrast ?? 42);
+  const avgSaturation = Number(comp?.avgSaturation ?? 0.3);
+  const dominantTone = comp?.dominantTone || "balanced";
   const reasons = [];
 
   let style = preset.recommendedStyle;
@@ -300,24 +307,32 @@ export function recommendThumbnailConfig({
     style = "split-vs";
     reasons.push("Title compares two concepts -> Split VS layout drives highest curiosity");
   } else if (
-    /\b\d+(?:\.\d+)?(?:%|ms|x|k|m|s)\b/i.test(
-      `${clean} ${String(transcriptText || "").slice(0, 120)}`
-    ) &&
+    /\b\d+(?:\.\d+)?(?:%|ms|x|k|m|s)\b/i.test(combinedText) &&
     !/\b(?:EP|Part)\s*\d+\b/i.test(clean.replace(/\d+(?:\.\d+)?(?:%|ms|x|k|m|s)/gi, ""))
   ) {
     style = "big-stat";
     reasons.push("Detected concrete number/metric -> Giant Stat hook pulls focus immediately");
-  } else if (hasFrame && (["20", "24", "22", "1"].includes(String(categoryId)) || (analysis?.avgContrast || 0) >= 38)) {
+  } else if (hasFrame && (["20", "24", "22", "1"].includes(String(categoryId)) || avgContrast >= 38)) {
     style = "video-frame";
     reasons.push("High-contrast frame sampled from your video -> Video Frame + Scrim recommended");
   } else {
     reasons.push(`${preset.name} niche defaults to ${style} layout`);
   }
 
-  if (/\b(?:fail(?:s|ed|ing)?|crash(?:es|ed|ing)?|burns|dead|mistake(?:s)?|stop|broken|danger|warning)\b/i.test(clean)) {
+  // AI Theme selection combining semantic sentiment + analyzed frame color tone
+  if (/\b(?:fail(?:s|ed|ing)?|crash(?:es|ed|ing)?|burns|dead|mistake(?:s)?|stop|broken|danger|warning)\b/i.test(combinedText)) {
     theme = "crimson";
-  } else if (/\b(?:fix|fixed|fast|speed|scale|wins|best|steps)\b/i.test(clean) && String(categoryId) === "26") {
+    reasons.push("Urgent/mistake keywords detected -> Crimson & Amber palette for high alert CTR");
+  } else if (/\b(?:fix|fixed|fast|speed|scale|wins|best|steps|proven|profit|growth)\b/i.test(combinedText) && ["26", "27", "28"].includes(String(categoryId))) {
     theme = "emerald";
+  } else if (hasFrame && dominantTone === "warm") {
+    theme = "indigo";
+    reasons.push("Warm video footage analyzed -> Electric Blue & Yellow palette creates color separation");
+  } else if (hasFrame && dominantTone === "cool") {
+    theme = "crimson";
+    reasons.push("Cool video footage analyzed -> Warm Amber & Red palette adds visual pop");
+  } else if (hasFrame && dominantTone === "dark") {
+    theme = "neon";
   }
 
   // Analysis-driven Badge recommendation
@@ -353,6 +368,21 @@ export function recommendThumbnailConfig({
     reasons.push(`Voice starts at ${firstVoiceDelay}s -> strengthened visual hook with "WHY" curiosity opener`);
   }
 
+  const textSide = contentKind === "short" ? comp?.safeVerticalZone || "top" : comp?.safeTextZone || "left";
+  const focusPoint = comp?.focusPoint || { xNorm: textSide === "left" ? 0.75 : 0.25, yNorm: 0.48 };
+  const frameBoost = {
+    brightness: avgBrightness < 85 ? 1.18 : avgBrightness > 185 ? 0.93 : 1.04,
+    contrast: avgContrast < 36 ? 1.24 : 1.1,
+    saturate: avgSaturation < 0.25 ? 1.26 : 1.14,
+  };
+  const scrimStrength = avgBrightness > 165 ? 0.95 : 0.9;
+
+  if (comp && hasFrame) {
+    reasons.push(
+      `Local CV placed headline on ${textSide.toUpperCase()} opposite subject focus (${Math.round(focusPoint.xNorm * 100)}%, ${Math.round(focusPoint.yNorm * 100)}%)`
+    );
+  }
+
   return {
     style,
     theme,
@@ -360,6 +390,13 @@ export function recommendThumbnailConfig({
     recommendedBadge,
     reasons,
     dimensions: getThumbnailDimensions(contentKind),
+    aiStyling: {
+      textSide,
+      focusPoint,
+      scrimStrength,
+      frameBoost,
+      dominantTone,
+    },
   };
 }
 
@@ -558,35 +595,65 @@ function drawNicheArt(ctx, motif, palette, cx, cy, scale = 1) {
   ctx.restore();
 }
 
-function drawPillBadge(ctx, text, x, y, palette, scale = 1, centered = false) {
+function drawPillBadge(ctx, text, x, y, palette, scale = 1, align = "left") {
   ctx.save();
-  const fs = Math.round(32 * scale);
+  const fs = Math.round(30 * scale);
   ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-  const padX = Math.round(28 * scale);
-  const h = Math.round(60 * scale);
-  const pillW = Math.min(Math.round(540 * scale), ctx.measureText(text).width + padX * 2);
-  const rx = centered ? x - pillW / 2 : x;
-  ctx.shadowColor = "rgba(0,0,0,0.65)";
-  ctx.shadowBlur = 16;
+  const padX = Math.round(24 * scale);
+  const dotR = Math.round(6 * scale);
+  const h = Math.round(56 * scale);
+  const labelW = ctx.measureText(text).width;
+  const pillW = Math.min(Math.round(560 * scale), labelW + padX * 2 + dotR * 3.2);
+  let rx = x;
+  if (align === "center" || align === true) rx = x - pillW / 2;
+  else if (align === "right") rx = x - pillW;
+
+  ctx.shadowColor = "rgba(0,0,0,0.72)";
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 5;
+
+  const pillGrad = ctx.createLinearGradient(rx, y, rx + pillW, y + h);
+  pillGrad.addColorStop(0, palette.pillBg);
+  pillGrad.addColorStop(1, palette.accent2);
   ctx.fillStyle = palette.pillBg;
   ctx.beginPath();
-  ctx.roundRect(rx, y, pillW, h, Math.round(12 * scale));
+  ctx.roundRect(rx, y, pillW, h, Math.round(14 * scale));
   ctx.fill();
+
+  // Subtle top glossy highlight bar inside pill
   ctx.shadowBlur = 0;
-  ctx.strokeStyle = "rgba(255,255,255,0.35)";
-  ctx.lineWidth = 3;
+  ctx.shadowOffsetY = 0;
+  ctx.fillStyle = "rgba(255,255,255,0.20)";
+  ctx.beginPath();
+  ctx.roundRect(rx + 4, y + 3, pillW - 8, Math.round(h * 0.42), Math.round(10 * scale));
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = Math.max(2, Math.round(2.5 * scale));
+  ctx.beginPath();
+  ctx.roundRect(rx, y, pillW, h, Math.round(14 * scale));
   ctx.stroke();
+
+  // Crisp accent pulse dot inside badge
+  const dotX = rx + padX * 0.72 + dotR;
+  const dotY = y + h / 2;
+  ctx.fillStyle = palette.pillText;
+  ctx.beginPath();
+  ctx.arc(dotX, dotY, dotR, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = palette.pillText;
   ctx.textBaseline = "middle";
-  ctx.fillText(text, rx + padX, y + h / 2 + 1);
+  ctx.fillText(text, dotX + dotR * 2.1, y + h / 2 + 1);
   ctx.restore();
 }
 
-function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { centered = false } = {}) {
+function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { centered = false, align = "" } = {}) {
   ctx.save();
   ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
   ctx.textBaseline = "top";
-  const lh = fontSize * 1.18;
+  const resolvedAlign = align || (centered ? "center" : "left");
+  const lh = fontSize * 1.16;
   let y = startY;
   const anyPowerWord = lines.some((ln) =>
     ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, "")))
@@ -595,7 +662,9 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
   for (let i = 0; i < lines.length; i++) {
     const words = lines[i].split(/\s+/).filter(Boolean);
     const totalW = ctx.measureText(lines[i]).width;
-    let curX = centered ? x - totalW / 2 : x;
+    let curX = x;
+    if (resolvedAlign === "center") curX = x - totalW / 2;
+    else if (resolvedAlign === "right") curX = x - totalW;
     const spaceW = ctx.measureText(" ").width;
 
     for (const w of words) {
@@ -604,30 +673,46 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
       const wWidth = ctx.measureText(w).width;
 
       if (highlight) {
-        // Slanted neon marker highlight pill behind focal word for maximum mobile feed pop
+        // Slanted neon marker highlight badge with glowing halo for instant mobile scan
         ctx.save();
-        ctx.translate(curX + wWidth / 2, y + fontSize * 0.48);
+        ctx.translate(curX + wWidth / 2, y + fontSize * 0.49);
         ctx.rotate(-0.025);
-        ctx.fillStyle = accentColor;
         ctx.shadowColor = accentColor;
-        ctx.shadowBlur = 18;
+        ctx.shadowBlur = 24;
+        ctx.fillStyle = accentColor;
         ctx.beginPath();
-        ctx.roundRect(-wWidth / 2 - 12, -fontSize * 0.48, wWidth + 24, fontSize * 0.96, 12);
+        ctx.roundRect(-wWidth / 2 - 14, -fontSize * 0.49, wWidth + 28, fontSize * 0.98, 14);
         ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "rgba(255,255,255,0.65)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
         ctx.restore();
 
-        ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.06));
-        ctx.strokeStyle = "rgba(0,0,0,0.4)";
+        ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.05));
+        ctx.strokeStyle = "rgba(0,0,0,0.45)";
         ctx.fillStyle = "#090d16";
         ctx.fillText(w, curX, y);
       } else {
-        ctx.lineWidth = Math.max(10, Math.round(fontSize * 0.14));
-        ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        // Hard 3D drop silhouette + heavy outer stroke + clean bright fill
+        ctx.save();
+        ctx.fillStyle = "rgba(2, 6, 16, 0.92)";
+        ctx.fillText(w, curX + Math.round(fontSize * 0.055), y + Math.round(fontSize * 0.065));
+        ctx.restore();
+
+        ctx.lineWidth = Math.max(11, Math.round(fontSize * 0.145));
+        ctx.lineJoin = "round";
+        ctx.strokeStyle = "rgba(4, 7, 15, 0.98)";
         ctx.shadowColor = "rgba(0,0,0,0.85)";
-        ctx.shadowBlur = 16;
+        ctx.shadowBlur = 14;
         ctx.strokeText(w, curX, y);
         ctx.shadowBlur = 0;
-        ctx.fillStyle = "#ffffff";
+
+        const textGrad = ctx.createLinearGradient(0, y, 0, y + fontSize);
+        textGrad.addColorStop(0, "#ffffff");
+        textGrad.addColorStop(0.75, "#f8fafc");
+        textGrad.addColorStop(1, "#cbd5e1");
+        ctx.fillStyle = textGrad;
         ctx.fillText(w, curX, y);
       }
       curX += wWidth + spaceW;
@@ -638,7 +723,8 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
 }
 
 function drawGridBackground(ctx, w, h, step = 64) {
-  ctx.strokeStyle = "rgba(255,255,255,0.06)";
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.055)";
   ctx.lineWidth = 1;
   for (let x = 0; x <= w; x += step) {
     ctx.beginPath();
@@ -652,6 +738,76 @@ function drawGridBackground(ctx, w, h, step = 64) {
     ctx.lineTo(w, y);
     ctx.stroke();
   }
+  // Subtle tech intersection dots
+  ctx.fillStyle = "rgba(255,255,255,0.09)";
+  for (let x = step; x < w; x += step * 2) {
+    for (let y = step; y < h; y += step * 2) {
+      ctx.beginPath();
+      ctx.arc(x, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+function drawAmbientGlows(ctx, w, h, palette, focalX = 0.78, focalY = 0.45) {
+  ctx.save();
+  const g1 = ctx.createRadialGradient(w * focalX, h * focalY, 20, w * focalX, h * focalY, Math.max(w, h) * 0.55);
+  g1.addColorStop(0, `${palette.accent}52`);
+  g1.addColorStop(0.55, `${palette.accent}1A`);
+  g1.addColorStop(1, "transparent");
+  ctx.fillStyle = g1;
+  ctx.fillRect(0, 0, w, h);
+
+  const oppX = focalX > 0.5 ? 0.14 : 0.86;
+  const g2 = ctx.createRadialGradient(w * oppX, h * 0.18, 10, w * oppX, h * 0.18, Math.max(w, h) * 0.42);
+  g2.addColorStop(0, `${palette.accent2}2E`);
+  g2.addColorStop(1, "transparent");
+  ctx.fillStyle = g2;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+function drawSpotlightRing(ctx, cx, cy, radius, color) {
+  ctx.save();
+  const glow = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius * 1.35);
+  glow.addColorStop(0, "transparent");
+  glow.addColorStop(0.55, `${color}40`);
+  glow.addColorStop(1, "transparent");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 1.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.setLineDash([16, 12]);
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+async function drawEnhancedFrame(ctx, imgSrc, drawFn) {
+  if (!imgSrc) return;
+  await new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        drawFn(img);
+      } finally {
+        resolve();
+      }
+    };
+    img.onerror = resolve;
+    img.src = imgSrc;
+  });
+}
+
+function applyCanvasColorBoost(ctx, boost = { brightness: 1.04, contrast: 1.1, saturate: 1.14 }) {
+  if ("filter" in ctx) {
+    ctx.filter = `brightness(${boost.brightness}) contrast(${boost.contrast}) saturate(${boost.saturate})`;
+  }
 }
 
 export async function generateCustomThumbnailDataUrl({
@@ -663,6 +819,8 @@ export async function generateCustomThumbnailDataUrl({
   categoryId = "27",
   contentKind = "video",
   frameDataUrl = "",
+  analysis = null,
+  transcriptText = "",
 } = {}) {
   if (typeof document === "undefined") return "";
   const dims = getThumbnailDimensions(contentKind);
@@ -677,60 +835,106 @@ export async function generateCustomThumbnailDataUrl({
   const palette = THUMBNAIL_THEMES[theme || preset.recommendedTheme] || THUMBNAIL_THEMES.indigo;
   const parts = splitTitleForThumbnail(hookText || title, badge, contentKind, categoryId);
   const displayHeadline = (hookText ? String(hookText).toUpperCase().trim() : parts.headline) || parts.headline;
+  const aiRec = recommendThumbnailConfig({
+    title,
+    categoryId,
+    contentKind,
+    hasFrame: Boolean(frameDataUrl),
+    analysis,
+    transcriptText,
+  });
+  const ai = aiRec.aiStyling;
 
-  // Base gradient fill
+  // Base gradient fill + ambient studio lighting
   const grad = ctx.createLinearGradient(0, 0, dims.width, dims.height);
   grad.addColorStop(0, palette.bgStart);
+  grad.addColorStop(0.55, palette.leftBg);
   grad.addColorStop(1, palette.bgEnd);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, dims.width, dims.height);
 
   if (style === "video-frame" && frameDataUrl) {
-    await new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.max(dims.width / img.width, dims.height / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        ctx.drawImage(img, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
-        resolve();
-      };
-      img.onerror = resolve;
-      img.src = frameDataUrl;
+    await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
+      const scale = Math.max(dims.width / img.width, dims.height / img.height);
+      const w = img.width * scale;
+      const h = img.height * scale;
+      ctx.save();
+      applyCanvasColorBoost(ctx, ai.frameBoost);
+      ctx.drawImage(img, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
+      ctx.restore();
     });
+    const fx = Math.round(ai.focusPoint.xNorm * dims.width);
+    const fy = Math.round(ai.focusPoint.yNorm * dims.height);
+
     if (isShort) {
-      const scrim = ctx.createLinearGradient(0, 180, 0, 1520);
-      scrim.addColorStop(0, "rgba(9, 13, 22, 0.88)");
-      scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.42)");
-      scrim.addColorStop(1, "rgba(9, 13, 22, 0.94)");
+      const textOnBottom = ai.textSide === "bottom";
+      const scrim = textOnBottom
+        ? ctx.createLinearGradient(0, 560, 0, dims.height - 160)
+        : ctx.createLinearGradient(0, 140, 0, 1340);
+      if (textOnBottom) {
+        scrim.addColorStop(0, "rgba(9, 13, 22, 0.12)");
+        scrim.addColorStop(0.42, "rgba(9, 13, 22, 0.72)");
+        scrim.addColorStop(1, `rgba(9, 13, 22, ${ai.scrimStrength})`);
+      } else {
+        scrim.addColorStop(0, `rgba(9, 13, 22, ${ai.scrimStrength})`);
+        scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.58)");
+        scrim.addColorStop(1, "rgba(9, 13, 22, 0.15)");
+      }
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 265, palette, 1.35, true);
-      const fs = displayHeadline.length > 24 ? 98 : 114;
+
+      drawSpotlightRing(ctx, fx, textOnBottom ? Math.min(820, Math.max(360, fy)) : Math.max(980, fy), 145, palette.accent2);
+
+      const badgeY = textOnBottom ? 930 : 250;
+      const headY = textOnBottom ? 1055 : 375;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, badgeY, palette, 1.32, "center");
+      const fs = displayHeadline.length > 24 ? 96 : 112;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 415, fs, palette.accent2, { centered: true });
-      drawCuriosityArrow(ctx, 210, 820, 190, 1040, 440, 1140, "#ef4444", 1.3);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true });
+
+      const targetY = textOnBottom ? Math.min(830, Math.max(410, fy + 40)) : Math.max(1020, fy);
+      drawCuriosityArrow(ctx, 210, textOnBottom ? 920 : 810, 180, textOnBottom ? 720 : 1030, fx - 70, targetY, palette.accent2, 1.28);
     } else {
-      const scrim = ctx.createLinearGradient(0, 0, 1060, 0);
-      scrim.addColorStop(0, "rgba(9, 13, 22, 0.95)");
-      scrim.addColorStop(0.62, "rgba(9, 13, 22, 0.72)");
-      scrim.addColorStop(1, "rgba(9, 13, 22, 0.10)");
+      const textOnRight = ai.textSide === "right";
+      const scrim = textOnRight
+        ? ctx.createLinearGradient(dims.width, 0, 220, 0)
+        : ctx.createLinearGradient(0, 0, 1060, 0);
+      scrim.addColorStop(0, `rgba(9, 13, 22, ${ai.scrimStrength})`);
+      scrim.addColorStop(0.58, "rgba(9, 13, 22, 0.72)");
+      scrim.addColorStop(1, "rgba(9, 13, 22, 0.08)");
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
-      drawPillBadge(ctx, parts.badge, 68, 72, palette);
+
+      drawSpotlightRing(ctx, fx, fy, 118, palette.accent2);
+
+      const edgeX = textOnRight ? dims.width - 68 : 68;
+      const align = textOnRight ? "right" : "left";
+      drawPillBadge(ctx, parts.badge, edgeX, 68, palette, 1.0, align);
       const fs = displayHeadline.length > 26 ? 82 : 94;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 750, 3);
-      drawOutlinedHeadline(ctx, lines, 68, 175, fs, palette.accent2);
-      drawCuriosityArrow(ctx, 640, 520, 830, 540, 990, 420, "#fde047", 1.0);
+      const lines = wrapLines(ctx, displayHeadline, 720, 3);
+      drawOutlinedHeadline(ctx, lines, edgeX, 172, fs, palette.accent2, { align });
+
+      if (textOnRight) {
+        drawCuriosityArrow(ctx, 640, 520, 460, 560, Math.min(460, fx + 80), fy + 25, palette.accent2, 1.05);
+      } else {
+        drawCuriosityArrow(ctx, 620, 520, 810, 540, Math.max(820, fx - 85), fy + 20, palette.accent2, 1.05);
+      }
     }
   } else if (style === "split-vs") {
     if (isShort) {
-      ctx.fillStyle = "#450a0a";
+      const topG = ctx.createLinearGradient(0, 0, 0, 960);
+      topG.addColorStop(0, "#450a0a");
+      topG.addColorStop(1, "#7f1d1d");
+      ctx.fillStyle = topG;
       ctx.fillRect(0, 0, dims.width, 980);
-      drawSunburstRays(ctx, dims.width / 2, 520, 750, "rgba(239,68,68,0.12)", 14);
-      ctx.fillStyle = "#064e3b";
+      drawSunburstRays(ctx, dims.width / 2, 520, 750, "rgba(254,202,202,0.12)", 14);
+
+      const botG = ctx.createLinearGradient(0, 860, 0, dims.height);
+      botG.addColorStop(0, "#065f46");
+      botG.addColorStop(1, "#022c22");
+      ctx.fillStyle = botG;
       ctx.beginPath();
       ctx.moveTo(0, 1020);
       ctx.lineTo(dims.width, 860);
@@ -738,27 +942,36 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(0, dims.height);
       ctx.closePath();
       ctx.fill();
-      drawSunburstRays(ctx, dims.width / 2, 1300, 750, "rgba(34,197,94,0.12)", 14);
+      drawSunburstRays(ctx, dims.width / 2, 1300, 750, "rgba(134,239,172,0.12)", 14);
 
+      ctx.save();
+      ctx.shadowColor = "#fde047";
+      ctx.shadowBlur = 22;
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(0, 1020);
       ctx.lineTo(dims.width, 860);
       ctx.stroke();
+      ctx.restore();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 255, palette, 1.3, true);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 245, palette, 1.3, "center");
       ctx.font = "900 104px Impact, 'Arial Black', system-ui, sans-serif";
       const topLines = wrapLines(ctx, parts.leftSide, 860, 2);
-      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 430, 104, "#fca5a5", { centered: true });
+      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 420, 104, "#fca5a5", { centered: true });
 
+      ctx.save();
+      ctx.shadowColor = "#fde047";
+      ctx.shadowBlur = 28;
       ctx.fillStyle = "#090d16";
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 12;
       ctx.beginPath();
-      ctx.arc(dims.width / 2, 940, 92, 0, Math.PI * 2);
+      ctx.arc(dims.width / 2, 940, 94, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
+
       ctx.fillStyle = "#fde047";
       ctx.font = "900 68px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -770,10 +983,17 @@ export async function generateCustomThumbnailDataUrl({
       const botLines = wrapLines(ctx, parts.rightSide, 860, 2);
       drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1095, 104, "#86efac", { centered: true });
     } else {
-      ctx.fillStyle = "#450a0a";
+      const leftG = ctx.createLinearGradient(0, 0, 660, 720);
+      leftG.addColorStop(0, "#2b090d");
+      leftG.addColorStop(1, "#7f1d1d");
+      ctx.fillStyle = leftG;
       ctx.fillRect(0, 0, 680, 720);
-      drawSunburstRays(ctx, 290, 360, 560, "rgba(239,68,68,0.14)", 14);
-      ctx.fillStyle = "#064e3b";
+      drawSunburstRays(ctx, 290, 360, 560, "rgba(252,165,165,0.13)", 14);
+
+      const rightG = ctx.createLinearGradient(600, 0, 1280, 720);
+      rightG.addColorStop(0, "#065f46");
+      rightG.addColorStop(1, "#022c22");
+      ctx.fillStyle = rightG;
       ctx.beginPath();
       ctx.moveTo(680, 0);
       ctx.lineTo(1280, 0);
@@ -781,22 +1001,30 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(590, 720);
       ctx.closePath();
       ctx.fill();
-      drawSunburstRays(ctx, 980, 360, 560, "rgba(34,197,94,0.14)", 14);
+      drawSunburstRays(ctx, 980, 360, 560, "rgba(134,239,172,0.14)", 14);
 
+      ctx.save();
+      ctx.shadowColor = "#fde047";
+      ctx.shadowBlur = 22;
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 12;
       ctx.beginPath();
       ctx.moveTo(680, 0);
       ctx.lineTo(590, 720);
       ctx.stroke();
+      ctx.restore();
 
+      ctx.save();
+      ctx.shadowColor = "#fde047";
+      ctx.shadowBlur = 26;
       ctx.fillStyle = "#090d16";
       ctx.strokeStyle = "#fde047";
       ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.arc(635, 360, 70, 0, Math.PI * 2);
+      ctx.arc(635, 360, 72, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
       ctx.fillStyle = "#fde047";
       ctx.font = "900 50px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textAlign = "center";
@@ -804,38 +1032,40 @@ export async function generateCustomThumbnailDataUrl({
       ctx.fillText("VS", 635, 364);
       ctx.textAlign = "left";
 
-      drawPillBadge(ctx, parts.badge, 56, 62, palette);
-      drawPillBadge(ctx, "OLD WAY", 56, 152, { pillBg: "#dc2626", pillText: "#fff" }, 0.72);
-      ctx.font = "900 74px Impact, 'Arial Black', system-ui, sans-serif";
+      drawPillBadge(ctx, parts.badge, 56, 56, palette);
+      drawPillBadge(ctx, "BEFORE", 56, 150, { pillBg: "#dc2626", pillText: "#fff" }, 0.72);
+      ctx.font = "900 76px Impact, 'Arial Black', system-ui, sans-serif";
       const leftLines = wrapLines(ctx, parts.leftSide, 480, 3);
-      drawOutlinedHeadline(ctx, leftLines, 56, 232, 74, "#fca5a5");
+      drawOutlinedHeadline(ctx, leftLines, 56, 232, 76, "#fca5a5");
 
-      drawPillBadge(ctx, "PRO WAY", 745, 152, { pillBg: "#16a34a", pillText: "#fff" }, 0.72);
-      ctx.font = "900 74px Impact, 'Arial Black', system-ui, sans-serif";
+      drawPillBadge(ctx, "PRO WAY", 745, 150, { pillBg: "#16a34a", pillText: "#fff" }, 0.72);
+      ctx.font = "900 76px Impact, 'Arial Black', system-ui, sans-serif";
       const rightLines = wrapLines(ctx, parts.rightSide, 480, 3);
-      drawOutlinedHeadline(ctx, rightLines, 745, 232, 74, "#fde047");
+      drawOutlinedHeadline(ctx, rightLines, 745, 232, 76, "#fde047");
     }
   } else if (style === "big-stat") {
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
+    drawAmbientGlows(ctx, dims.width, dims.height, palette, 0.3, 0.36);
     if (isShort) {
-      drawSunburstRays(ctx, 540, 560, 820, `${palette.accent}22`, 18);
-      const glow = ctx.createRadialGradient(540, 560, 40, 540, 560, 480);
-      glow.addColorStop(0, `${palette.accent}77`);
-      glow.addColorStop(1, "transparent");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, dims.width, dims.height);
+      drawSunburstRays(ctx, 540, 560, 820, `${palette.accent}24`, 18);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 250, palette, 1.35, "center");
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 260, palette, 1.35, true);
-      ctx.font = "900 240px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.font = "900 245px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
+      ctx.fillStyle = "rgba(0,0,0,0.85)";
+      ctx.fillText(parts.bigStat, dims.width / 2 + 8, 385);
       ctx.lineWidth = 20;
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = "#04070f";
       ctx.shadowColor = palette.accent2;
-      ctx.shadowBlur = 28;
+      ctx.shadowBlur = 32;
       ctx.strokeText(parts.bigStat, dims.width / 2, 375);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = palette.accent2;
+      const statGrad = ctx.createLinearGradient(0, 375, 0, 620);
+      statGrad.addColorStop(0, "#ffffff");
+      statGrad.addColorStop(0.45, palette.accent2);
+      statGrad.addColorStop(1, palette.accent);
+      ctx.fillStyle = statGrad;
       ctx.fillText(parts.bigStat, dims.width / 2, 375);
       ctx.textAlign = "left";
 
@@ -845,105 +1075,171 @@ export async function generateCustomThumbnailDataUrl({
       drawCuriosityArrow(ctx, 210, 1020, 190, 1210, 360, 1260, "#ef4444", 1.35);
       drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 50, 1280, 1.05);
     } else {
-      drawSunburstRays(ctx, 350, 300, 720, `${palette.accent}20`, 18);
-      const glow = ctx.createRadialGradient(340, 310, 40, 340, 310, 480);
-      glow.addColorStop(0, `${palette.accent}70`);
-      glow.addColorStop(1, "transparent");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, 1280, 720);
-      drawPillBadge(ctx, parts.badge, 72, 66, palette);
+      drawSunburstRays(ctx, 350, 300, 720, `${palette.accent}22`, 18);
+      drawPillBadge(ctx, parts.badge, 72, 62, palette);
 
-      ctx.font = "900 185px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.font = "900 192px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textBaseline = "top";
+      ctx.fillStyle = "rgba(0,0,0,0.85)";
+      ctx.fillText(parts.bigStat, 79, 152);
       ctx.lineWidth = 16;
-      ctx.strokeStyle = "#000000";
+      ctx.strokeStyle = "#04070f";
       ctx.shadowColor = palette.accent2;
-      ctx.shadowBlur = 24;
+      ctx.shadowBlur = 28;
       ctx.strokeText(parts.bigStat, 72, 145);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = palette.accent2;
+      const statGrad = ctx.createLinearGradient(0, 145, 0, 340);
+      statGrad.addColorStop(0, "#ffffff");
+      statGrad.addColorStop(0.42, palette.accent2);
+      statGrad.addColorStop(1, palette.accent);
+      ctx.fillStyle = statGrad;
       ctx.fillText(parts.bigStat, 72, 145);
 
       ctx.font = "900 76px Impact, 'Arial Black', system-ui, sans-serif";
-      const lines = wrapLines(ctx, displayHeadline, 750, 2);
-      drawOutlinedHeadline(ctx, lines, 72, 375, 76, palette.accent2);
-      drawNicheArt(ctx, preset.visualMotif, palette, 1020, 325, 0.92);
+      const lines = wrapLines(ctx, displayHeadline, 730, 2);
+      drawOutlinedHeadline(ctx, lines, 72, 382, 76, palette.accent2);
+      drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
       drawCuriosityArrow(ctx, 560, 220, 700, 150, 825, 235, "#ef4444", 1.05);
     }
   } else if (style === "minimal-pro") {
+    drawAmbientGlows(ctx, dims.width, dims.height, palette, 0.78, 0.28);
     drawSunburstRays(ctx, dims.width / 2, dims.height / 2, Math.max(dims.width, dims.height), `${palette.accent}12`, 14);
     if (isShort) {
-      ctx.fillStyle = "rgba(9, 13, 24, 0.72)";
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.65)";
+      ctx.shadowBlur = 32;
+      ctx.fillStyle = "rgba(9, 13, 24, 0.78)";
       ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.roundRect(72, 260, 936, 1140, 36);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 340, palette, 1.35, true);
+      // Top glowing accent bar
+      ctx.fillStyle = palette.accent2;
+      ctx.beginPath();
+      ctx.roundRect(120, 286, 840, 10, 5);
+      ctx.fill();
+
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 345, palette, 1.35, "center");
       const fs = displayHeadline.length > 26 ? 98 : 114;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 820, 4);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 510, fs, palette.accent2, { centered: true });
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 515, fs, palette.accent2, { centered: true });
       drawCuriosityArrow(ctx, 300, 1140, 520, 1270, 760, 1160, palette.accent2, 1.3);
     } else {
-      ctx.fillStyle = "rgba(9, 13, 24, 0.72)";
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.65)";
+      ctx.shadowBlur = 30;
+      ctx.fillStyle = "rgba(9, 13, 24, 0.78)";
       ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.roundRect(56, 56, 1168, 520, 28);
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
-      drawPillBadge(ctx, parts.badge, 102, 102, palette);
+      // Left vertical accent stripe inside glass card
+      const barG = ctx.createLinearGradient(0, 88, 0, 540);
+      barG.addColorStop(0, palette.accent2);
+      barG.addColorStop(1, palette.accent);
+      ctx.fillStyle = barG;
+      ctx.beginPath();
+      ctx.roundRect(76, 88, 12, 456, 6);
+      ctx.fill();
+
+      drawPillBadge(ctx, parts.badge, 116, 98, palette);
       const fs = displayHeadline.length > 26 ? 78 : 92;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 980, 3);
-      drawOutlinedHeadline(ctx, lines, 102, 200, fs, palette.accent2);
+      const lines = wrapLines(ctx, displayHeadline, 960, 3);
+      drawOutlinedHeadline(ctx, lines, 116, 198, fs, palette.accent2);
 
       drawCuriosityArrow(ctx, 900, 470, 1030, 490, 1140, 370, palette.accent2, 1.0);
     }
   } else {
-    // proof-card (rich niche tilted card + speed rays + directional curiosity arrow + neon word highlights)
+    // proof-card (rich studio glow + tilted live frame inset or niche visual + directional arrow)
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
+    drawAmbientGlows(ctx, dims.width, dims.height, palette, isShort ? 0.5 : 0.78, isShort ? 0.65 : 0.45);
     if (isShort) {
-      drawSunburstRays(ctx, 540, 1180, 760, `${palette.accent}1E`, 16);
-      const glow = ctx.createRadialGradient(540, 1180, 30, 540, 1180, 440);
-      glow.addColorStop(0, `${palette.accent}66`);
-      glow.addColorStop(1, "transparent");
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 740, dims.width, 820);
-
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 265, palette, 1.35, true);
+      drawSunburstRays(ctx, 540, 1180, 760, `${palette.accent}20`, 16);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 255, palette, 1.35, "center");
       const fs = displayHeadline.length > 24 ? 98 : 114;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 405, fs, palette.accent2, { centered: true });
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 395, fs, palette.accent2, { centered: true });
 
-      drawCuriosityArrow(ctx, 200, 860, 180, 1060, 330, 1180, "#ef4444", 1.35);
-      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 40, 1210, 1.2);
+      drawCuriosityArrow(ctx, 195, 860, 180, 1060, 330, 1180, "#ef4444", 1.35);
+      if (frameDataUrl) {
+        await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
+          ctx.save();
+          ctx.translate(dims.width / 2 + 30, 1210);
+          ctx.rotate(-0.04);
+          ctx.shadowColor = "rgba(0,0,0,0.8)";
+          ctx.shadowBlur = 32;
+          ctx.beginPath();
+          ctx.roundRect(-270, -180, 540, 360, 26);
+          ctx.clip();
+          applyCanvasColorBoost(ctx, ai.frameBoost);
+          const sc = Math.max(540 / img.width, 360 / img.height);
+          ctx.drawImage(img, -(img.width * sc) / 2, -(img.height * sc) / 2, img.width * sc, img.height * sc);
+          ctx.restore();
+          ctx.save();
+          ctx.translate(dims.width / 2 + 30, 1210);
+          ctx.rotate(-0.04);
+          ctx.strokeStyle = palette.accent2;
+          ctx.lineWidth = 7;
+          ctx.beginPath();
+          ctx.roundRect(-270, -180, 540, 360, 26);
+          ctx.stroke();
+          ctx.restore();
+        });
+      } else {
+        drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 40, 1210, 1.2);
+      }
     } else {
-      drawSunburstRays(ctx, 1015, 325, 650, `${palette.accent}1E`, 16);
-      const glow = ctx.createRadialGradient(1015, 325, 20, 1015, 325, 400);
-      glow.addColorStop(0, `${palette.accent}66`);
-      glow.addColorStop(1, "transparent");
-      ctx.fillStyle = glow;
-      ctx.fillRect(540, 0, 740, 720);
-
-      drawPillBadge(ctx, parts.badge, 68, 68, palette);
+      drawSunburstRays(ctx, 1015, 325, 650, `${palette.accent}20`, 16);
+      drawPillBadge(ctx, parts.badge, 68, 64, palette);
       const fs = displayHeadline.length > 26 ? 78 : 90;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 720, 3);
-      drawOutlinedHeadline(ctx, lines, 68, 175, fs, palette.accent2);
+      drawOutlinedHeadline(ctx, lines, 68, 170, fs, palette.accent2);
 
-      drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
-      drawCuriosityArrow(ctx, 520, 560, 680, 595, 815, 470, "#ef4444", 1.05);
+      if (frameDataUrl) {
+        await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
+          ctx.save();
+          ctx.translate(1015, 325);
+          ctx.rotate(-0.05);
+          ctx.shadowColor = "rgba(0,0,0,0.8)";
+          ctx.shadowBlur = 32;
+          ctx.beginPath();
+          ctx.roundRect(-195, -180, 390, 360, 26);
+          ctx.clip();
+          applyCanvasColorBoost(ctx, ai.frameBoost);
+          const sc = Math.max(390 / img.width, 360 / img.height);
+          ctx.drawImage(img, -(img.width * sc) / 2, -(img.height * sc) / 2, img.width * sc, img.height * sc);
+          ctx.restore();
+          ctx.save();
+          ctx.translate(1015, 325);
+          ctx.rotate(-0.05);
+          ctx.strokeStyle = palette.accent2;
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.roundRect(-195, -180, 390, 360, 26);
+          ctx.stroke();
+          ctx.restore();
+        });
+      } else {
+        drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
+      }
+      drawCuriosityArrow(ctx, 515, 555, 675, 595, 810, 465, "#ef4444", 1.05);
     }
   }
 
   drawVignetteAndRim(ctx, dims.width, dims.height, palette);
-  return canvas.toDataURL("image/jpeg", 0.9);
+  return canvas.toDataURL("image/jpeg", 0.92);
 }
 
 export function resizeImageFileToCanvasDataUrl(file, contentKind = "video") {

@@ -318,25 +318,119 @@ export function buildAnalysisSuggestions({
   return { suggestions, recommendedFormat: format };
 }
 
-function computeFrameStats(imageData) {
-  const d = imageData.data;
-  const n = d.length / 4;
+export function analyzeFrameComposition(imageData) {
+  const { data: d, width: w, height: h } = imageData;
+  const n = (d?.length || 0) / 4;
+  if (!n || !w || !h) {
+    return {
+      brightness: 128,
+      contrast: 40,
+      sharpness: 8,
+      luma: new Float32Array(0),
+      safeTextZone: "left",
+      safeVerticalZone: "top",
+      focusPoint: { xNorm: 0.72, yNorm: 0.48 },
+      dominantTone: "balanced",
+      avgSaturation: 0.25,
+    };
+  }
+
   let sum = 0;
   let sumSq = 0;
   let edgeSum = 0;
+  let satSum = 0;
+  let rSum = 0;
+  let gSum = 0;
+  let bSum = 0;
+
+  let leftEnergy = 0;
+  let rightEnergy = 0;
+  let topEnergy = 0;
+  let botEnergy = 0;
+  let weightedX = 0;
+  let weightedY = 0;
+  let totalWeight = 0;
+
   const luma = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const idx = i * 4;
-    const y = 0.299 * d[idx] + 0.587 * d[idx + 1] + 0.114 * d[idx + 2];
-    luma[i] = y;
-    sum += y;
-    sumSq += y * y;
-    if (i > 0) edgeSum += Math.abs(y - luma[i - 1]);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const idx = i * 4;
+      const r = d[idx];
+      const g = d[idx + 1];
+      const b = d[idx + 2];
+      const lv = 0.299 * r + 0.587 * g + 0.114 * b;
+      luma[i] = lv;
+      sum += lv;
+      sumSq += lv * lv;
+      rSum += r;
+      gSum += g;
+      bSum += b;
+
+      const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+      const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+      const sat = maxC > 0 ? (maxC - minC) / maxC : 0;
+      satSum += sat;
+
+      const hEdge = x > 0 ? Math.abs(lv - luma[i - 1]) : 0;
+      const vEdge = y > 0 ? Math.abs(lv - luma[i - w]) : 0;
+      const edge = hEdge + vEdge;
+      edgeSum += hEdge;
+
+      // Saliency weight favors crisp subjects with color richness away from pitch black
+      const weight = edge * 0.7 + sat * 45 + (lv > 75 && lv < 225 ? 8 : 0);
+      if (x < w * 0.5) leftEnergy += weight;
+      else rightEnergy += weight;
+      if (y < h * 0.5) topEnergy += weight;
+      else botEnergy += weight;
+
+      weightedX += (x / w) * weight;
+      weightedY += (y / h) * weight;
+      totalWeight += weight;
+    }
   }
-  const mean = sum / (n || 1);
-  const std = Math.sqrt(Math.max(0, sumSq / (n || 1) - mean * mean));
-  const sharpness = edgeSum / (n || 1);
-  return { brightness: mean, contrast: std, sharpness, luma };
+
+  const mean = sum / n;
+  const std = Math.sqrt(Math.max(0, sumSq / n - mean * mean));
+  const sharpness = edgeSum / n;
+  const avgSaturation = Number((satSum / n).toFixed(2));
+  const avgR = rSum / n;
+  const avgG = gSum / n;
+  const avgB = bSum / n;
+
+  let dominantTone = "balanced";
+  if (mean < 52) dominantTone = "dark";
+  else if (mean > 180) dominantTone = "bright";
+  else if (avgR > avgB + 22 && avgR > avgG + 8) dominantTone = "warm";
+  else if (avgB > avgR + 20) dominantTone = "cool";
+  else if (avgSaturation >= 0.42) dominantTone = "vivid";
+
+  // Place headline scrim on the quieter half opposite the main visual subject
+  const safeTextZone = rightEnergy >= leftEnergy ? "left" : "right";
+  const safeVerticalZone = botEnergy >= topEnergy ? "top" : "bottom";
+  const focusPoint =
+    totalWeight > 0
+      ? {
+          xNorm: Number(Math.min(0.88, Math.max(0.12, weightedX / totalWeight)).toFixed(2)),
+          yNorm: Number(Math.min(0.82, Math.max(0.18, weightedY / totalWeight)).toFixed(2)),
+        }
+      : { xNorm: safeTextZone === "left" ? 0.74 : 0.26, yNorm: 0.48 };
+
+  return {
+    brightness: mean,
+    contrast: std,
+    sharpness,
+    luma,
+    safeTextZone,
+    safeVerticalZone,
+    focusPoint,
+    dominantTone,
+    avgSaturation,
+  };
+}
+
+function computeFrameStats(imageData) {
+  return analyzeFrameComposition(imageData);
 }
 
 export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } = {}) {
@@ -370,6 +464,7 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
 
     let bestScore = -1;
     let bestTime = 0.2;
+    let bestStats = null;
     let prevLuma = null;
     let hookMotion = 0;
     let brightSum = 0;
@@ -391,29 +486,37 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
         hookMotion = diff / (stats.luma.length || 1);
       }
       prevLuma = stats.luma;
-      const frameScore = stats.contrast + stats.sharpness * 1.4 - Math.abs(stats.brightness - 135) * 0.2;
+      const frameScore =
+        stats.contrast +
+        stats.sharpness * 1.4 +
+        (stats.avgSaturation || 0) * 28 -
+        Math.abs(stats.brightness - 135) * 0.2;
       if (frameScore > bestScore) {
         bestScore = frameScore;
         bestTime = t;
+        bestStats = stats;
       }
     }
 
-    // Capture full 1280x720 best frame cleanly once
+    // Capture full best frame cleanly once (preserve vertical 9:16 resolution for vertical videos)
+    const isPortrait = height > width;
+    const targetW = isPortrait ? 1080 : 1280;
+    const targetH = isPortrait ? 1920 : 720;
     video.currentTime = bestTime;
     await new Promise((r) => {
       video.onseeked = r;
     });
     const fullCanvas = document.createElement("canvas");
-    fullCanvas.width = 1280;
-    fullCanvas.height = 720;
+    fullCanvas.width = targetW;
+    fullCanvas.height = targetH;
     const fCtx = fullCanvas.getContext("2d");
-    const scale = Math.max(1280 / width, 720 / height);
+    const scale = Math.max(targetW / width, targetH / height);
     const dw = width * scale;
     const dh = height * scale;
     fCtx.fillStyle = "#090d16";
-    fCtx.fillRect(0, 0, 1280, 720);
-    fCtx.drawImage(video, (1280 - dw) / 2, (720 - dh) / 2, dw, dh);
-    const bestFrameDataUrl = fullCanvas.toDataURL("image/jpeg", 0.88);
+    fCtx.fillRect(0, 0, targetW, targetH);
+    fCtx.drawImage(video, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
+    const bestFrameDataUrl = fullCanvas.toDataURL("image/jpeg", 0.9);
 
     return {
       durationSec: Number(durationSec.toFixed(1)),
@@ -424,6 +527,15 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
       hookMotion: Math.round(hookMotion),
       bestFrameTimeSec: Number(bestTime.toFixed(1)),
       bestFrameDataUrl,
+      frameComposition: bestStats
+        ? {
+            safeTextZone: bestStats.safeTextZone,
+            safeVerticalZone: bestStats.safeVerticalZone,
+            focusPoint: bestStats.focusPoint,
+            dominantTone: bestStats.dominantTone,
+            avgSaturation: bestStats.avgSaturation,
+          }
+        : null,
     };
   } finally {
     URL.revokeObjectURL(url);

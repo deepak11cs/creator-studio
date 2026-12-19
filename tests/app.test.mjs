@@ -49,6 +49,7 @@ import {
   suggestSelectableTags,
 } from "../public/reach.js";
 import {
+  analyzeFrameComposition,
   analyzePublishedVideoAudit,
   buildAnalysisSuggestions,
   chunksToSrt,
@@ -317,7 +318,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.21.0");
+  assert.equal(ver.version, "0.22.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -582,4 +583,48 @@ test("suggests interactive selectable search tags and recommends badge & hook fr
   assert.match(analyzedShortRec.recommendedHook, /^WHY /);
   assert.equal(analyzedShortRec.style, "big-stat");
   assert.ok(analyzedShortRec.reasons.length >= 2);
+});
+
+test("detects local CV frame composition & tailors AI thumbnail styling + color boost", () => {
+  const w = 16;
+  const h = 8;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      if (x < w / 2) {
+        // High-detail saturated warm subject on the LEFT half
+        const stripe = (x + y) % 2 === 0 ? 240 : 90;
+        data[idx] = stripe;
+        data[idx + 1] = 85;
+        data[idx + 2] = 40;
+      } else {
+        // Quiet negative space on the RIGHT half
+        data[idx] = 65;
+        data[idx + 1] = 72;
+        data[idx + 2] = 82;
+      }
+      data[idx + 3] = 255;
+    }
+  }
+  const comp = analyzeFrameComposition({ data, width: w, height: h });
+  assert.equal(comp.safeTextZone, "right");
+  assert.ok(comp.focusPoint.xNorm < 0.45);
+  assert.equal(comp.dominantTone, "warm");
+
+  const aiRec = recommendThumbnailConfig({
+    title: "Production Incident Breakdown",
+    categoryId: "28",
+    contentKind: "video",
+    hasFrame: true,
+    analysis: {
+      avgBrightness: 70,
+      avgContrast: 30,
+      frameComposition: comp,
+    },
+  });
+  assert.equal(aiRec.theme, "indigo");
+  assert.equal(aiRec.aiStyling.textSide, "right");
+  assert.ok(aiRec.aiStyling.frameBoost.brightness > 1.1);
+  assert.ok(aiRec.aiStyling.frameBoost.contrast > 1.2);
 });
