@@ -43,7 +43,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.19.0";
+const APP_VERSION = "0.20.0";
 const PAGE_SIZE = 10;
 
 const state = {

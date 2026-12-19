@@ -310,87 +310,198 @@ export function recommendThumbnailConfig({
   };
 }
 
+function drawSunburstRays(ctx, cx, cy, radius, color = "rgba(255,255,255,0.06)", rays = 16) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const step = (Math.PI * 2) / rays;
+  ctx.fillStyle = color;
+  for (let i = 0; i < rays; i += 2) {
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, radius, i * step, (i + 0.8) * step);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCuriosityArrow(ctx, x1, y1, cx, cy, x2, y2, color = "#ef4444", scale = 1) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(0,0,0,0.8)";
+  ctx.lineWidth = 18 * scale;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.quadraticCurveTo(cx, cy, x2, y2);
+  ctx.stroke();
+
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 10 * scale;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.quadraticCurveTo(cx, cy, x2, y2);
+  ctx.stroke();
+
+  const angle = Math.atan2(y2 - cy, x2 - cx);
+  const headLen = 30 * scale;
+  ctx.fillStyle = color;
+  ctx.strokeStyle = "rgba(0,0,0,0.85)";
+  ctx.lineWidth = 5 * scale;
+  ctx.beginPath();
+  ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - headLen * Math.cos(angle - Math.PI / 6), y2 - headLen * Math.sin(angle - Math.PI / 6));
+  ctx.lineTo(x2 - headLen * Math.cos(angle + Math.PI / 6), y2 - headLen * Math.sin(angle + Math.PI / 6));
+  ctx.closePath();
+  ctx.stroke();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawVignetteAndRim(ctx, w, h, palette) {
+  ctx.save();
+  const edge = ctx.createRadialGradient(w * 0.45, h * 0.45, Math.min(w, h) * 0.25, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  edge.addColorStop(0, "transparent");
+  edge.addColorStop(1, "rgba(2, 4, 10, 0.72)");
+  ctx.fillStyle = edge;
+  ctx.fillRect(0, 0, w, h);
+
+  // Bright top/side rim highlight bar for crisp contrast in YouTube dark & light modes
+  const rim = ctx.createLinearGradient(0, 0, w, h);
+  rim.addColorStop(0, palette.accent2);
+  rim.addColorStop(0.5, palette.accent);
+  rim.addColorStop(1, palette.pillBg);
+  ctx.strokeStyle = rim;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, w - 10, h - 10);
+  ctx.restore();
+}
+
 function drawNicheArt(ctx, motif, palette, cx, cy, scale = 1) {
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(scale, scale);
+
+  // Tilted dark-glass focal card backdrop (-4 deg for dynamic creator polish)
+  ctx.save();
+  ctx.rotate(-0.06);
+  ctx.shadowColor = "rgba(0,0,0,0.75)";
+  ctx.shadowBlur = 32;
+  ctx.fillStyle = "rgba(9, 13, 24, 0.92)";
+  ctx.strokeStyle = palette.accent;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.roundRect(-185, -175, 370, 350, 26);
+  ctx.fill();
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
   if (motif === "nodes" || motif === "circuit") {
-    const nodes = [
-      [-115, -145],
-      [95, -185],
-      [0, 0],
-      [-135, 140],
-      [110, 130],
-    ];
-    ctx.strokeStyle = `${palette.accent}99`;
-    ctx.lineWidth = 5;
-    for (const [ax, ay] of [[-115, -145], [95, -185], [-135, 140], [110, 130]]) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(ax, ay);
-      ctx.stroke();
-    }
-    for (const [nx, ny] of nodes) {
-      ctx.fillStyle = "#0b0e14";
-      ctx.strokeStyle = nx === 0 ? palette.accent2 : palette.accent;
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(nx, ny, nx === 0 ? 48 : 28, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    }
-  } else if (motif === "check") {
-    ctx.fillStyle = `${palette.accent}22`;
-    ctx.strokeStyle = palette.accent;
+    // High-CTR red fail spike vs smooth glowing scale curve inside dark glass monitor
+    ctx.fillStyle = "rgba(255,255,255,0.08)";
+    ctx.fillRect(-150, -135, 300, 36);
+    ctx.fillStyle = "#ef4444";
+    ctx.beginPath();
+    ctx.arc(-125, -117, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#f59e0b";
+    ctx.beginPath();
+    ctx.arc(-103, -117, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#22c55e";
+    ctx.beginPath();
+    ctx.arc(-81, -117, 7, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Red failure spike curve
+    ctx.strokeStyle = "#ef4444";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-140, 85);
+    ctx.lineTo(-75, 70);
+    ctx.lineTo(-10, -45);
+    ctx.lineTo(40, 95);
+    ctx.lineTo(145, 95);
+    ctx.stroke();
+
+    // Glowing cyan/green smooth winning curve
+    ctx.strokeStyle = palette.accent2;
     ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.arc(0, 0, 130, 0, Math.PI * 2);
+    ctx.moveTo(-140, 75);
+    ctx.quadraticCurveTo(-20, 40, 145, -60);
+    ctx.stroke();
+
+    // Glowing node endpoints
+    for (const [nx, ny, c] of [[-140, 75, palette.accent], [145, -60, palette.accent2]]) {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(nx, ny, 14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#22c55e";
+    ctx.font = "900 28px Impact, 'Arial Black', system-ui, sans-serif";
+    ctx.fillText("10X FASTER", -140, 138);
+  } else if (motif === "check") {
+    ctx.fillStyle = `${palette.accent}25`;
+    ctx.strokeStyle = palette.accent2;
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.arc(0, -15, 95, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = palette.accent2;
-    ctx.lineWidth = 18;
+    ctx.strokeStyle = "#22c55e";
+    ctx.lineWidth = 20;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.moveTo(-60, 5);
-    ctx.lineTo(-15, 50);
-    ctx.lineTo(65, -50);
+    ctx.moveTo(-48, -10);
+    ctx.lineTo(-10, 28);
+    ctx.lineTo(54, -48);
     ctx.stroke();
+    ctx.fillStyle = "#fde047";
+    ctx.font = "900 32px Impact, 'Arial Black', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("PROVEN FIX", 0, 128);
   } else if (motif === "waves") {
     for (let i = 0; i < 8; i++) {
-      const h = [90, 180, 260, 150, 290, 210, 130, 170][i];
-      const bx = -165 + i * 44;
-      const by = -h / 2;
+      const h = [80, 165, 220, 130, 240, 185, 110, 150][i];
+      const bx = -148 + i * 39;
+      const by = -10 - h / 2;
       ctx.fillStyle = i % 2 === 0 ? palette.accent : palette.accent2;
       ctx.beginPath();
-      ctx.roundRect(bx, by, 24, h, 12);
+      ctx.roundRect(bx, by, 22, h, 11);
       ctx.fill();
     }
   } else if (motif === "reticle") {
     ctx.strokeStyle = palette.accent2;
-    ctx.lineWidth = 6;
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(0, 0, 120, 0, Math.PI * 2);
+    ctx.arc(0, -10, 96, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.strokeStyle = palette.accent;
+    ctx.strokeStyle = "#ef4444";
     ctx.beginPath();
-    ctx.arc(0, 0, 70, 0, Math.PI * 2);
+    ctx.arc(0, -10, 48, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(-140, 0);
-    ctx.lineTo(140, 0);
-    ctx.moveTo(0, -140);
-    ctx.lineTo(0, 140);
+    ctx.moveTo(-125, -10);
+    ctx.lineTo(125, -10);
+    ctx.moveTo(0, -135);
+    ctx.lineTo(0, 115);
     ctx.stroke();
+    ctx.fillStyle = palette.accent2;
+    ctx.font = "900 28px Impact, 'Arial Black', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("INSANE PRO", 0, 132);
   } else {
-    ctx.strokeStyle = `${palette.accent2}88`;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.roundRect(-150, -160, 300, 320, 24);
-    ctx.stroke();
-    ctx.fillStyle = `${palette.accent}33`;
-    ctx.fill();
+    drawSunburstRays(ctx, 0, 0, 165, `${palette.accent2}33`, 12);
+    ctx.fillStyle = palette.accent2;
+    ctx.font = "900 84px Impact, 'Arial Black', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("WOW", 0, 0);
   }
+  ctx.restore();
   ctx.restore();
 }
 
@@ -398,14 +509,20 @@ function drawPillBadge(ctx, text, x, y, palette, scale = 1, centered = false) {
   ctx.save();
   const fs = Math.round(32 * scale);
   ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-  const padX = Math.round(26 * scale);
-  const h = Math.round(58 * scale);
-  const pillW = Math.min(Math.round(520 * scale), ctx.measureText(text).width + padX * 2);
+  const padX = Math.round(28 * scale);
+  const h = Math.round(60 * scale);
+  const pillW = Math.min(Math.round(540 * scale), ctx.measureText(text).width + padX * 2);
   const rx = centered ? x - pillW / 2 : x;
+  ctx.shadowColor = "rgba(0,0,0,0.65)";
+  ctx.shadowBlur = 16;
   ctx.fillStyle = palette.pillBg;
   ctx.beginPath();
   ctx.roundRect(rx, y, pillW, h, Math.round(12 * scale));
   ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "rgba(255,255,255,0.35)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
   ctx.fillStyle = palette.pillText;
   ctx.textBaseline = "middle";
   ctx.fillText(text, rx + padX, y + h / 2 + 1);
@@ -416,7 +533,7 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
   ctx.save();
   ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
   ctx.textBaseline = "top";
-  const lh = fontSize * 1.14;
+  const lh = fontSize * 1.18;
   let y = startY;
   const anyPowerWord = lines.some((ln) =>
     ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, "")))
@@ -430,18 +547,37 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
 
     for (const w of words) {
       const bare = w.replace(/[^a-z0-9%]/gi, "");
-      const highlight = anyPowerWord
-        ? POWER_WORD_RE.test(bare)
-        : i === lines.length - 1;
-      ctx.lineWidth = Math.max(8, Math.round(fontSize * 0.13));
-      ctx.strokeStyle = "rgba(0,0,0,0.92)";
-      ctx.shadowColor = "rgba(0,0,0,0.75)";
-      ctx.shadowBlur = 12;
-      ctx.strokeText(w, curX, y);
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = highlight ? accentColor : "#ffffff";
-      ctx.fillText(w, curX, y);
-      curX += ctx.measureText(w).width + spaceW;
+      const highlight = anyPowerWord ? POWER_WORD_RE.test(bare) : i === lines.length - 1;
+      const wWidth = ctx.measureText(w).width;
+
+      if (highlight) {
+        // Slanted neon marker highlight pill behind focal word for maximum mobile feed pop
+        ctx.save();
+        ctx.translate(curX + wWidth / 2, y + fontSize * 0.48);
+        ctx.rotate(-0.025);
+        ctx.fillStyle = accentColor;
+        ctx.shadowColor = accentColor;
+        ctx.shadowBlur = 18;
+        ctx.beginPath();
+        ctx.roundRect(-wWidth / 2 - 12, -fontSize * 0.48, wWidth + 24, fontSize * 0.96, 12);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.06));
+        ctx.strokeStyle = "rgba(0,0,0,0.4)";
+        ctx.fillStyle = "#090d16";
+        ctx.fillText(w, curX, y);
+      } else {
+        ctx.lineWidth = Math.max(10, Math.round(fontSize * 0.14));
+        ctx.strokeStyle = "rgba(0,0,0,0.95)";
+        ctx.shadowColor = "rgba(0,0,0,0.85)";
+        ctx.shadowBlur = 16;
+        ctx.strokeText(w, curX, y);
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(w, curX, y);
+      }
+      curX += wWidth + spaceW;
     }
     y += lh;
   }
@@ -449,7 +585,7 @@ function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { ce
 }
 
 function drawGridBackground(ctx, w, h, step = 64) {
-  ctx.strokeStyle = "rgba(255,255,255,0.05)";
+  ctx.strokeStyle = "rgba(255,255,255,0.06)";
   ctx.lineWidth = 1;
   for (let x = 0; x <= w; x += step) {
     ctx.beginPath();
@@ -511,39 +647,37 @@ export async function generateCustomThumbnailDataUrl({
     });
     if (isShort) {
       const scrim = ctx.createLinearGradient(0, 180, 0, 1520);
-      scrim.addColorStop(0, "rgba(9, 13, 22, 0.85)");
-      scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.45)");
-      scrim.addColorStop(1, "rgba(9, 13, 22, 0.92)");
+      scrim.addColorStop(0, "rgba(9, 13, 22, 0.88)");
+      scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.42)");
+      scrim.addColorStop(1, "rgba(9, 13, 22, 0.94)");
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(0, 0, dims.width, 18);
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 270, palette, 1.35, true);
-      const fs = displayHeadline.length > 26 ? 98 : 114;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 265, palette, 1.35, true);
+      const fs = displayHeadline.length > 24 ? 98 : 114;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, 410, fs, palette.accent2, { centered: true });
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 415, fs, palette.accent2, { centered: true });
+      drawCuriosityArrow(ctx, 210, 820, 190, 1040, 440, 1140, "#ef4444", 1.3);
     } else {
-      const scrim = ctx.createLinearGradient(0, 0, 1020, 0);
-      scrim.addColorStop(0, "rgba(9, 13, 22, 0.92)");
-      scrim.addColorStop(0.6, "rgba(9, 13, 22, 0.72)");
-      scrim.addColorStop(1, "rgba(9, 13, 22, 0.12)");
+      const scrim = ctx.createLinearGradient(0, 0, 1060, 0);
+      scrim.addColorStop(0, "rgba(9, 13, 22, 0.95)");
+      scrim.addColorStop(0.62, "rgba(9, 13, 22, 0.72)");
+      scrim.addColorStop(1, "rgba(9, 13, 22, 0.10)");
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(0, 0, 16, dims.height);
-      drawPillBadge(ctx, parts.badge, 68, 74, palette);
-      const fs = displayHeadline.length > 28 ? 82 : 94;
+      drawPillBadge(ctx, parts.badge, 68, 72, palette);
+      const fs = displayHeadline.length > 26 ? 82 : 94;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 760, 3);
+      const lines = wrapLines(ctx, displayHeadline, 750, 3);
       drawOutlinedHeadline(ctx, lines, 68, 175, fs, palette.accent2);
+      drawCuriosityArrow(ctx, 640, 520, 830, 540, 990, 420, "#fde047", 1.0);
     }
   } else if (style === "split-vs") {
     if (isShort) {
-      // Top vs Bottom diagonal split (clean for 9:16 mobile vertical)
-      ctx.fillStyle = palette.leftBg;
+      ctx.fillStyle = "#450a0a";
       ctx.fillRect(0, 0, dims.width, 980);
-      ctx.fillStyle = palette.rightBg;
+      drawSunburstRays(ctx, dims.width / 2, 520, 750, "rgba(239,68,68,0.12)", 14);
+      ctx.fillStyle = "#064e3b";
       ctx.beginPath();
       ctx.moveTo(0, 1020);
       ctx.lineTo(dims.width, 860);
@@ -551,28 +685,29 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(0, dims.height);
       ctx.closePath();
       ctx.fill();
+      drawSunburstRays(ctx, dims.width / 2, 1300, 750, "rgba(34,197,94,0.12)", 14);
 
-      ctx.strokeStyle = palette.accent2;
-      ctx.lineWidth = 12;
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 14;
       ctx.beginPath();
       ctx.moveTo(0, 1020);
       ctx.lineTo(dims.width, 860);
       ctx.stroke();
 
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 260, palette, 1.3, true);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 255, palette, 1.3, true);
       ctx.font = "900 104px Impact, 'Arial Black', system-ui, sans-serif";
       const topLines = wrapLines(ctx, parts.leftSide, 860, 2);
-      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 420, 104, "#ffffff", { centered: true });
+      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 430, 104, "#fca5a5", { centered: true });
 
       ctx.fillStyle = "#090d16";
-      ctx.strokeStyle = palette.accent2;
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 12;
       ctx.beginPath();
-      ctx.arc(dims.width / 2, 940, 86, 0, Math.PI * 2);
+      ctx.arc(dims.width / 2, 940, 92, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = palette.accent2;
-      ctx.font = "900 66px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.fillStyle = "#fde047";
+      ctx.font = "900 68px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("VS", dims.width / 2, 944);
@@ -580,11 +715,12 @@ export async function generateCustomThumbnailDataUrl({
 
       ctx.font = "900 104px Impact, 'Arial Black', system-ui, sans-serif";
       const botLines = wrapLines(ctx, parts.rightSide, 860, 2);
-      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1090, 104, palette.accent2, { centered: true });
+      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1095, 104, "#86efac", { centered: true });
     } else {
-      ctx.fillStyle = palette.leftBg;
-      ctx.fillRect(0, 0, 640, 720);
-      ctx.fillStyle = palette.rightBg;
+      ctx.fillStyle = "#450a0a";
+      ctx.fillRect(0, 0, 680, 720);
+      drawSunburstRays(ctx, 290, 360, 560, "rgba(239,68,68,0.14)", 14);
+      ctx.fillStyle = "#064e3b";
       ctx.beginPath();
       ctx.moveTo(680, 0);
       ctx.lineTo(1280, 0);
@@ -592,86 +728,100 @@ export async function generateCustomThumbnailDataUrl({
       ctx.lineTo(590, 720);
       ctx.closePath();
       ctx.fill();
+      drawSunburstRays(ctx, 980, 360, 560, "rgba(34,197,94,0.14)", 14);
 
-      ctx.strokeStyle = palette.accent2;
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 12;
       ctx.beginPath();
       ctx.moveTo(680, 0);
       ctx.lineTo(590, 720);
       ctx.stroke();
 
       ctx.fillStyle = "#090d16";
-      ctx.strokeStyle = palette.accent2;
-      ctx.lineWidth = 8;
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.arc(635, 360, 64, 0, Math.PI * 2);
+      ctx.arc(635, 360, 70, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = palette.accent2;
-      ctx.font = "900 48px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.fillStyle = "#fde047";
+      ctx.font = "900 50px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("VS", 635, 362);
+      ctx.fillText("VS", 635, 364);
       ctx.textAlign = "left";
 
       drawPillBadge(ctx, parts.badge, 56, 62, palette);
-      ctx.font = "900 72px Impact, 'Arial Black', system-ui, sans-serif";
-      const leftLines = wrapLines(ctx, parts.leftSide, 500, 3);
-      drawOutlinedHeadline(ctx, leftLines, 56, 210, 72, "#ffffff");
+      drawPillBadge(ctx, "OLD WAY", 56, 152, { pillBg: "#dc2626", pillText: "#fff" }, 0.72);
+      ctx.font = "900 74px Impact, 'Arial Black', system-ui, sans-serif";
+      const leftLines = wrapLines(ctx, parts.leftSide, 480, 3);
+      drawOutlinedHeadline(ctx, leftLines, 56, 232, 74, "#fca5a5");
 
-      ctx.font = "900 72px Impact, 'Arial Black', system-ui, sans-serif";
+      drawPillBadge(ctx, "PRO WAY", 745, 152, { pillBg: "#16a34a", pillText: "#fff" }, 0.72);
+      ctx.font = "900 74px Impact, 'Arial Black', system-ui, sans-serif";
       const rightLines = wrapLines(ctx, parts.rightSide, 480, 3);
-      drawOutlinedHeadline(ctx, rightLines, 745, 210, 72, palette.accent2);
+      drawOutlinedHeadline(ctx, rightLines, 745, 232, 74, "#fde047");
     }
   } else if (style === "big-stat") {
+    drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
     if (isShort) {
-      drawGridBackground(ctx, dims.width, dims.height, 72);
+      drawSunburstRays(ctx, 540, 560, 820, `${palette.accent}22`, 18);
       const glow = ctx.createRadialGradient(540, 560, 40, 540, 560, 480);
-      glow.addColorStop(0, `${palette.accent}66`);
+      glow.addColorStop(0, `${palette.accent}77`);
       glow.addColorStop(1, "transparent");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, dims.width, dims.height);
 
       drawPillBadge(ctx, parts.badge, dims.width / 2, 260, palette, 1.35, true);
-      ctx.font = "900 230px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.font = "900 240px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      ctx.lineWidth = 18;
+      ctx.lineWidth = 20;
       ctx.strokeStyle = "#000000";
-      ctx.strokeText(parts.bigStat, dims.width / 2, 390);
+      ctx.shadowColor = palette.accent2;
+      ctx.shadowBlur = 28;
+      ctx.strokeText(parts.bigStat, dims.width / 2, 375);
+      ctx.shadowBlur = 0;
       ctx.fillStyle = palette.accent2;
-      ctx.fillText(parts.bigStat, dims.width / 2, 390);
+      ctx.fillText(parts.bigStat, dims.width / 2, 375);
       ctx.textAlign = "left";
 
       ctx.font = "900 96px Impact, 'Arial Black', system-ui, sans-serif";
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
       drawOutlinedHeadline(ctx, lines, dims.width / 2, 690, 96, palette.accent2, { centered: true });
-      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1260, 1.25);
+      drawCuriosityArrow(ctx, 210, 1020, 190, 1210, 360, 1260, "#ef4444", 1.35);
+      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 50, 1280, 1.05);
     } else {
-      const glow = ctx.createRadialGradient(340, 360, 40, 340, 360, 460);
-      glow.addColorStop(0, `${palette.accent}55`);
+      drawSunburstRays(ctx, 350, 300, 720, `${palette.accent}20`, 18);
+      const glow = ctx.createRadialGradient(340, 310, 40, 340, 310, 480);
+      glow.addColorStop(0, `${palette.accent}70`);
       glow.addColorStop(1, "transparent");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, 1280, 720);
-      drawPillBadge(ctx, parts.badge, 72, 68, palette);
+      drawPillBadge(ctx, parts.badge, 72, 66, palette);
 
-      ctx.font = "900 170px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.font = "900 185px Impact, 'Arial Black', system-ui, sans-serif";
       ctx.textBaseline = "top";
-      ctx.lineWidth = 14;
+      ctx.lineWidth = 16;
       ctx.strokeStyle = "#000000";
-      ctx.strokeText(parts.bigStat, 72, 150);
+      ctx.shadowColor = palette.accent2;
+      ctx.shadowBlur = 24;
+      ctx.strokeText(parts.bigStat, 72, 145);
+      ctx.shadowBlur = 0;
       ctx.fillStyle = palette.accent2;
-      ctx.fillText(parts.bigStat, 72, 150);
+      ctx.fillText(parts.bigStat, 72, 145);
 
-      ctx.font = "900 78px Impact, 'Arial Black', system-ui, sans-serif";
-      const lines = wrapLines(ctx, displayHeadline, 800, 2);
-      drawOutlinedHeadline(ctx, lines, 72, 360, 78, palette.accent2);
-      drawNicheArt(ctx, preset.visualMotif, palette, 1035, 310, 1);
+      ctx.font = "900 76px Impact, 'Arial Black', system-ui, sans-serif";
+      const lines = wrapLines(ctx, displayHeadline, 750, 2);
+      drawOutlinedHeadline(ctx, lines, 72, 375, 76, palette.accent2);
+      drawNicheArt(ctx, preset.visualMotif, palette, 1020, 325, 0.92);
+      drawCuriosityArrow(ctx, 560, 220, 700, 150, 825, 235, "#ef4444", 1.05);
     }
   } else if (style === "minimal-pro") {
+    drawSunburstRays(ctx, dims.width / 2, dims.height / 2, Math.max(dims.width, dims.height), `${palette.accent}12`, 14);
     if (isShort) {
-      ctx.fillStyle = "rgba(255,255,255,0.04)";
-      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.fillStyle = "rgba(9, 13, 24, 0.72)";
+      ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.roundRect(72, 260, 936, 1140, 36);
@@ -680,15 +830,14 @@ export async function generateCustomThumbnailDataUrl({
 
       drawPillBadge(ctx, parts.badge, dims.width / 2, 340, palette, 1.35, true);
       const fs = displayHeadline.length > 26 ? 98 : 114;
-      ctx.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
+      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 820, 4);
       drawOutlinedHeadline(ctx, lines, dims.width / 2, 510, fs, palette.accent2, { centered: true });
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(dims.width / 2 - 160, 1260, 320, 14);
+      drawCuriosityArrow(ctx, 300, 1140, 520, 1270, 760, 1160, palette.accent2, 1.3);
     } else {
-      ctx.fillStyle = "rgba(255,255,255,0.04)";
-      ctx.strokeStyle = "rgba(255,255,255,0.14)";
-      ctx.lineWidth = 3;
+      ctx.fillStyle = "rgba(9, 13, 24, 0.72)";
+      ctx.strokeStyle = palette.accent;
+      ctx.lineWidth = 4;
       ctx.beginPath();
       ctx.roundRect(56, 56, 1168, 520, 28);
       ctx.fill();
@@ -696,57 +845,51 @@ export async function generateCustomThumbnailDataUrl({
 
       drawPillBadge(ctx, parts.badge, 102, 102, palette);
       const fs = displayHeadline.length > 26 ? 78 : 92;
-      ctx.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
+      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 980, 3);
       drawOutlinedHeadline(ctx, lines, 102, 200, fs, palette.accent2);
 
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(102, 520, 240, 10);
+      drawCuriosityArrow(ctx, 900, 470, 1030, 490, 1140, 370, palette.accent2, 1.0);
     }
   } else {
-    // proof-card (niche-tailored diagram + focal-word highlighted typography)
+    // proof-card (rich niche tilted card + speed rays + directional curiosity arrow + neon word highlights)
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
     if (isShort) {
-      const glow = ctx.createRadialGradient(540, 1160, 30, 540, 1160, 420);
-      glow.addColorStop(0, `${palette.accent}55`);
+      drawSunburstRays(ctx, 540, 1180, 760, `${palette.accent}1E`, 16);
+      const glow = ctx.createRadialGradient(540, 1180, 30, 540, 1180, 440);
+      glow.addColorStop(0, `${palette.accent}66`);
       glow.addColorStop(1, "transparent");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 740, dims.width, 820);
 
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(0, 0, dims.width, 18);
-      drawPillBadge(ctx, parts.badge, dims.width / 2, 270, palette, 1.35, true);
-
-      const fs = displayHeadline.length > 26 ? 98 : 114;
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 265, palette, 1.35, true);
+      const fs = displayHeadline.length > 24 ? 98 : 114;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
       const lines = wrapLines(ctx, displayHeadline, 880, 3);
       drawOutlinedHeadline(ctx, lines, dims.width / 2, 405, fs, palette.accent2, { centered: true });
 
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(dims.width / 2 - 140, 860, 280, 12);
-      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1180, 1.35);
+      drawCuriosityArrow(ctx, 200, 860, 180, 1060, 330, 1180, "#ef4444", 1.35);
+      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2 + 40, 1210, 1.2);
     } else {
-      const glow = ctx.createRadialGradient(1040, 310, 20, 1040, 310, 360);
-      glow.addColorStop(0, `${palette.accent}55`);
+      drawSunburstRays(ctx, 1015, 325, 650, `${palette.accent}1E`, 16);
+      const glow = ctx.createRadialGradient(1015, 325, 20, 1015, 325, 400);
+      glow.addColorStop(0, `${palette.accent}66`);
       glow.addColorStop(1, "transparent");
       ctx.fillStyle = glow;
-      ctx.fillRect(580, 0, 700, 720);
+      ctx.fillRect(540, 0, 740, 720);
 
-      drawNicheArt(ctx, preset.visualMotif, palette, 1035, 310, 1);
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(0, 0, 16, 720);
-      drawPillBadge(ctx, parts.badge, 72, 72, palette);
-
-      const fs = displayHeadline.length > 28 ? 80 : 92;
+      drawPillBadge(ctx, parts.badge, 68, 68, palette);
+      const fs = displayHeadline.length > 26 ? 78 : 90;
       ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
-      const lines = wrapLines(ctx, displayHeadline, 740, 3);
-      drawOutlinedHeadline(ctx, lines, 72, 178, fs, palette.accent2);
+      const lines = wrapLines(ctx, displayHeadline, 720, 3);
+      drawOutlinedHeadline(ctx, lines, 68, 175, fs, palette.accent2);
 
-      ctx.fillStyle = palette.accent;
-      ctx.fillRect(72, 580, 210, 10);
+      drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
+      drawCuriosityArrow(ctx, 520, 560, 680, 595, 815, 470, "#ef4444", 1.05);
     }
   }
 
+  drawVignetteAndRim(ctx, dims.width, dims.height, palette);
   return canvas.toDataURL("image/jpeg", 0.9);
 }
 
