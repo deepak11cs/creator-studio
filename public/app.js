@@ -34,6 +34,7 @@ import {
   getThumbnailDimensions,
   recommendThumbnailConfig,
   resizeImageFileToCanvasDataUrl,
+  suggestSelectableTags,
 } from "./reach.js";
 import {
   analyzePublishedVideoAudit,
@@ -43,7 +44,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.20.0";
+const APP_VERSION = "0.21.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -138,6 +139,146 @@ function switchTab(tab) {
   if (location.hash !== `#${tab}`) history.replaceState(null, "", `#${tab}`);
 }
 
+function renderTagSuggestBar({
+  tagsInput,
+  container,
+  addAllBtn,
+  title,
+  categoryId,
+  contentKind,
+  transcriptText,
+}) {
+  if (!tagsInput || !container) return;
+  const existing = tagsInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const items = suggestSelectableTags({
+    title,
+    existingTags: existing,
+    categoryId,
+    contentKind,
+    transcriptText,
+  });
+  if (!items.length || !String(title || "").trim()) {
+    container.innerHTML = "";
+    container.classList.add("hidden");
+    addAllBtn?.classList.add("hidden");
+    return;
+  }
+  container.classList.remove("hidden");
+  addAllBtn?.classList.toggle("hidden", items.every((i) => i.selected));
+  container.innerHTML = items
+    .map(
+      (i) =>
+        `<button class="tag-chip ${i.selected ? "selected" : ""}" data-suggest-tag="${escapeHtml(i.tag)}" type="button">${i.selected ? "✓ " : "+ "}${escapeHtml(i.tag)}</button>`
+    )
+    .join("");
+}
+
+function toggleSuggestedTag(tagsInput, rawTag) {
+  const tag = String(rawTag || "").trim();
+  if (!tag || !tagsInput) return;
+  const cur = tagsInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const lower = tag.toLowerCase();
+  const idx = cur.findIndex((t) => t.toLowerCase() === lower);
+  if (idx >= 0) cur.splice(idx, 1);
+  else cur.push(tag);
+  tagsInput.value = cur.join(", ");
+  tagsInput.dispatchEvent(new Event("input"));
+}
+
+function addAllSuggestedTags({ tagsInput, title, categoryId, contentKind, transcriptText }) {
+  if (!tagsInput) return;
+  const cur = tagsInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const seen = new Set(cur.map((t) => t.toLowerCase()));
+  const items = suggestSelectableTags({
+    title,
+    existingTags: cur,
+    categoryId,
+    contentKind,
+    transcriptText,
+  });
+  for (const it of items) {
+    if (!seen.has(it.tag.toLowerCase()) && cur.length < 12) {
+      cur.push(it.tag);
+      seen.add(it.tag.toLowerCase());
+    }
+  }
+  tagsInput.value = cur.join(", ");
+  tagsInput.dispatchEvent(new Event("input"));
+}
+
+function renderThumbnailRecommendations({
+  barEl,
+  hookInput,
+  badgeInput,
+  styleSelect,
+  themeSelect,
+  title,
+  categoryId,
+  contentKind,
+  hasFrame,
+  analysis,
+  transcriptText,
+  applyDefaults = false,
+}) {
+  if (!barEl) return null;
+  const rec = recommendThumbnailConfig({
+    title,
+    categoryId,
+    contentKind,
+    hasFrame,
+    analysis,
+    transcriptText,
+  });
+  if (!String(title || "").trim() && !analysis && !transcriptText) {
+    barEl.innerHTML = "";
+    barEl.classList.add("hidden");
+    return rec;
+  }
+  if (applyDefaults) {
+    if (styleSelect) styleSelect.value = rec.style;
+    if (themeSelect) themeSelect.value = rec.theme;
+    if (hookInput && (!hookInput.value.trim() || transcriptText)) hookInput.value = rec.recommendedHook;
+    if (badgeInput && !badgeInput.value.trim()) badgeInput.value = rec.recommendedBadge;
+  }
+  barEl.classList.remove("hidden");
+  const reasonText = rec.reasons?.[0] ? `<span class="muted" style="font-size:0.74rem">${escapeHtml(rec.reasons[0])}</span>` : "";
+  barEl.innerHTML = `
+    <button class="tag-chip" data-rec-hook="${escapeHtml(rec.recommendedHook)}" type="button">Hook: "${escapeHtml(rec.recommendedHook)}"</button>
+    <button class="tag-chip" data-rec-badge="${escapeHtml(rec.recommendedBadge)}" type="button">Badge: "${escapeHtml(rec.recommendedBadge)}"</button>
+    ${reasonText}
+  `;
+  return rec;
+}
+
+function refreshComposeRecommendations(applyDefaults = false) {
+  const title = $("post-title").value;
+  const categoryId = $("post-category").value;
+  const contentKind = $("post-kind").value;
+  renderTagSuggestBar({
+    tagsInput: $("post-tags"),
+    container: $("post-suggested-tags"),
+    addAllBtn: $("add-all-tags-btn"),
+    title,
+    categoryId,
+    contentKind,
+    transcriptText: state.transcriptText,
+  });
+  renderThumbnailRecommendations({
+    barEl: $("thumb-rec-bar"),
+    hookInput: $("thumb-hook"),
+    badgeInput: $("thumb-badge"),
+    styleSelect: $("thumb-style"),
+    themeSelect: $("thumb-theme"),
+    title,
+    categoryId,
+    contentKind,
+    hasFrame: Boolean(state.lastAnalysis?.bestFrameDataUrl),
+    analysis: state.lastAnalysis,
+    transcriptText: state.transcriptText,
+    applyDefaults,
+  });
+}
+
 function updateComposeCounters() {
   const titleLen = $("post-title").value.length;
   const captionLen = $("post-caption").value.length;
@@ -152,6 +293,7 @@ function updateComposeCounters() {
   $("hashtag-counter").textContent = `${tags.length} tags`;
   $("hashtag-counter").style.color = "";
   syncThumbnailDimensionUi("compose", $("post-kind")?.value || "video");
+  refreshComposeRecommendations(false);
   updateReachInspector();
 }
 
@@ -1351,6 +1493,33 @@ function refreshOptimizerAudit() {
   $("opt-suggestions-list").innerHTML = combinedSuggestions.length
     ? combinedSuggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")
     : `<li>All metadata, thumbnail, category, and playlist checks look strong.</li>`;
+
+  renderTagSuggestBar({
+    tagsInput: $("opt-tags"),
+    container: $("opt-suggested-tags"),
+    addAllBtn: $("opt-add-all-tags-btn"),
+    title: $("opt-title").value,
+    categoryId: $("opt-category").value,
+    contentKind: $("opt-kind")?.value || "video",
+    transcriptText: state.opt.transcriptText,
+  });
+  renderThumbnailRecommendations({
+    barEl: $("opt-thumb-rec-bar"),
+    hookInput: $("opt-thumb-hook"),
+    badgeInput: $("opt-thumb-badge"),
+    styleSelect: $("opt-thumb-style"),
+    themeSelect: $("opt-thumb-theme"),
+    title: $("opt-title").value,
+    categoryId: $("opt-category").value,
+    contentKind: $("opt-kind")?.value || "video",
+    hasFrame: Boolean(state.opt.localAnalysis?.bestFrameDataUrl),
+    analysis: {
+      durationSec: parseIsoDurationToSeconds(v.durationIso),
+      ...(state.opt.localAnalysis || {}),
+    },
+    transcriptText: state.opt.transcriptText,
+    applyDefaults: false,
+  });
 }
 
 function closeVideoOptimizer() {
@@ -1411,14 +1580,20 @@ async function openVideoOptimizer(accountId, videoId) {
     if ($("opt-kind")) $("opt-kind").value = kind;
     syncThumbnailDimensionUi("opt", kind);
 
-    const recThumb = recommendThumbnailConfig({
+    renderThumbnailRecommendations({
+      barEl: $("opt-thumb-rec-bar"),
+      hookInput: $("opt-thumb-hook"),
+      badgeInput: $("opt-thumb-badge"),
+      styleSelect: $("opt-thumb-style"),
+      themeSelect: $("opt-thumb-theme"),
       title: videoData.title,
       categoryId: videoData.categoryId || "27",
       contentKind: kind,
       hasFrame: Boolean(state.opt.localAnalysis?.bestFrameDataUrl),
+      analysis: { durationSec: durSec },
+      transcriptText: "",
+      applyDefaults: true,
     });
-    $("opt-thumb-style").value = recThumb.style;
-    $("opt-thumb-theme").value = recThumb.theme;
 
     renderOptimizerPlaylistsGrid();
     refreshOptimizerAudit();
@@ -1598,19 +1773,44 @@ function wireEvents() {
     });
   }
 
+  $("post-suggested-tags")?.addEventListener("click", (e) => {
+    const tag = e.target.dataset?.suggestTag;
+    if (tag) toggleSuggestedTag($("post-tags"), tag);
+  });
+  $("add-all-tags-btn")?.addEventListener("click", () =>
+    addAllSuggestedTags({
+      tagsInput: $("post-tags"),
+      title: $("post-title").value,
+      categoryId: $("post-category").value,
+      contentKind: $("post-kind").value,
+      transcriptText: state.transcriptText,
+    })
+  );
+  $("thumb-rec-bar")?.addEventListener("click", async (e) => {
+    const hook = e.target.dataset?.recHook;
+    const badge = e.target.dataset?.recBadge;
+    if (hook) $("thumb-hook").value = hook;
+    if (badge) $("thumb-badge").value = badge;
+    if ((hook || badge) && $("post-title").value.trim()) await generateComposeThumbnail();
+  });
+
   $("smart-thumb-style-btn")?.addEventListener("click", async () => {
     const rec = recommendThumbnailConfig({
       title: $("post-title").value,
       categoryId: $("post-category").value,
       contentKind: $("post-kind").value,
       hasFrame: Boolean(state.lastAnalysis?.bestFrameDataUrl),
+      analysis: state.lastAnalysis,
+      transcriptText: state.transcriptText,
     });
     $("thumb-style").value = rec.style;
     $("thumb-theme").value = rec.theme;
+    $("thumb-hook").value = rec.recommendedHook;
+    $("thumb-badge").value = rec.recommendedBadge;
     if ($("post-title").value.trim()) {
       await generateComposeThumbnail();
     }
-    showToast(`Picked ${rec.style} (${rec.dimensions.label}) for your title & niche`);
+    showToast(`Applied ${rec.style} + "${rec.recommendedBadge}" (${rec.dimensions.label})`);
   });
 
   $("gen-thumb-btn").addEventListener("click", async () => {
@@ -1698,8 +1898,9 @@ function wireEvents() {
       pill.className = "pill pill-ok";
       refreshVideoEstimate(blob, analysis.durationSec);
       renderAnalysisOutput(analysis);
+      refreshComposeRecommendations(true);
       renderUploadPlanBox();
-      showToast(`On-device voice & frame scan finished in ${analysis.elapsedSec}s`);
+      showToast(`Voice & frame scan done (${analysis.elapsedSec}s) — hook & badge updated`);
     } catch (err) {
       pill.textContent = "Failed";
       pill.className = "pill pill-err";
@@ -1739,8 +1940,9 @@ function wireEvents() {
       pill.textContent = `AI done in ${aiRes.elapsedSec}s (${aiRes.realWpm} WPM)`;
       pill.className = "pill pill-ok";
       renderAnalysisOutput(state.lastAnalysis, aiRes);
+      refreshComposeRecommendations(true);
       renderUploadPlanBox();
-      showToast(`Whisper AI transcribed ${aiRes.wordCount} words in ${aiRes.elapsedSec}s`);
+      showToast(`Whisper AI finished (${aiRes.elapsedSec}s) — spoken tags, hook & .srt updated`);
     } catch (err) {
       pill.textContent = "AI Unavailable";
       pill.className = "pill pill-warn";
@@ -2137,6 +2339,27 @@ function wireEvents() {
       `Estimated time — Fast Voice+Visual: ${est.fastEstimateLabel} · Whisper AI (.srt): ${est.aiEstimateLabel}`;
   });
 
+  $("opt-suggested-tags")?.addEventListener("click", (e) => {
+    const tag = e.target.dataset?.suggestTag;
+    if (tag) toggleSuggestedTag($("opt-tags"), tag);
+  });
+  $("opt-add-all-tags-btn")?.addEventListener("click", () =>
+    addAllSuggestedTags({
+      tagsInput: $("opt-tags"),
+      title: $("opt-title").value,
+      categoryId: $("opt-category").value,
+      contentKind: $("opt-kind")?.value || "video",
+      transcriptText: state.opt.transcriptText,
+    })
+  );
+  $("opt-thumb-rec-bar")?.addEventListener("click", async (e) => {
+    const hook = e.target.dataset?.recHook;
+    const badge = e.target.dataset?.recBadge;
+    if (hook) $("opt-thumb-hook").value = hook;
+    if (badge) $("opt-thumb-badge").value = badge;
+    if (hook || badge) await generateOptimizerThumbnail();
+  });
+
   $("opt-analyze-voice-btn")?.addEventListener("click", async () => {
     if (!state.opt.localBlob) return;
     $("opt-ai-status").textContent = "Running local analysis...";
@@ -2146,11 +2369,22 @@ function wireEvents() {
       });
       state.opt.localAnalysis = a;
       $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
+      renderThumbnailRecommendations({
+        barEl: $("opt-thumb-rec-bar"),
+        hookInput: $("opt-thumb-hook"),
+        badgeInput: $("opt-thumb-badge"),
+        styleSelect: $("opt-thumb-style"),
+        themeSelect: $("opt-thumb-theme"),
+        title: $("opt-title").value,
+        categoryId: $("opt-category").value,
+        contentKind: $("opt-kind")?.value || "video",
+        hasFrame: Boolean(a.bestFrameDataUrl),
+        analysis: a,
+        transcriptText: state.opt.transcriptText,
+        applyDefaults: true,
+      });
       refreshOptimizerAudit();
-      if (a.bestFrameDataUrl) {
-        $("opt-thumb-style").value = "video-frame";
-        await generateOptimizerThumbnail();
-      }
+      await generateOptimizerThumbnail();
       showToast(`Local voice & frame scan finished in ${a.elapsedSec}s`);
     } catch (err) {
       $("opt-ai-status").textContent = err.message;
@@ -2175,7 +2409,22 @@ function wireEvents() {
       $("opt-caption-srt").value = aiRes.srt;
       $("opt-caption-srt").classList.remove("hidden");
       $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
-      showToast(`Generated .srt captions in ${aiRes.elapsedSec}s`);
+      renderThumbnailRecommendations({
+        barEl: $("opt-thumb-rec-bar"),
+        hookInput: $("opt-thumb-hook"),
+        badgeInput: $("opt-thumb-badge"),
+        styleSelect: $("opt-thumb-style"),
+        themeSelect: $("opt-thumb-theme"),
+        title: $("opt-title").value,
+        categoryId: $("opt-category").value,
+        contentKind: $("opt-kind")?.value || "video",
+        hasFrame: Boolean(state.opt.localAnalysis?.bestFrameDataUrl),
+        analysis: state.opt.localAnalysis,
+        transcriptText: aiRes.text,
+        applyDefaults: true,
+      });
+      refreshOptimizerAudit();
+      showToast(`Generated .srt captions & spoken hook suggestions in ${aiRes.elapsedSec}s`);
     } catch (err) {
       $("opt-ai-status").textContent = err.message;
       showToast(err.message, true);

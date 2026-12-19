@@ -283,18 +283,35 @@ export function recommendThumbnailConfig({
   categoryId = "27",
   contentKind = "video",
   hasFrame = false,
+  analysis = null,
+  transcriptText = "",
 } = {}) {
   const preset = getNichePreset(categoryId);
   const clean = String(title || "").trim();
+  const dur = Number(analysis?.durationSec || 0);
+  const wpm = Number(analysis?.realWpm || analysis?.estimatedWpm || 0);
+  const firstVoiceDelay = analysis?.firstVoiceDelaySec;
+  const reasons = [];
+
   let style = preset.recommendedStyle;
   let theme = preset.recommendedTheme;
 
   if (/\b(?:vs\.?|versus)\b/i.test(clean)) {
     style = "split-vs";
-  } else if (/\b\d+(?:\.\d+)?(?:%|ms|x|k|m|s)\b/i.test(clean) && !/\b(?:EP|Part)\s*\d+\b/i.test(clean.replace(/\d+(?:\.\d+)?(?:%|ms|x|k|m|s)/gi, ""))) {
+    reasons.push("Title compares two concepts -> Split VS layout drives highest curiosity");
+  } else if (
+    /\b\d+(?:\.\d+)?(?:%|ms|x|k|m|s)\b/i.test(
+      `${clean} ${String(transcriptText || "").slice(0, 120)}`
+    ) &&
+    !/\b(?:EP|Part)\s*\d+\b/i.test(clean.replace(/\d+(?:\.\d+)?(?:%|ms|x|k|m|s)/gi, ""))
+  ) {
     style = "big-stat";
-  } else if (hasFrame && ["20", "24", "22", "1"].includes(String(categoryId))) {
+    reasons.push("Detected concrete number/metric -> Giant Stat hook pulls focus immediately");
+  } else if (hasFrame && (["20", "24", "22", "1"].includes(String(categoryId)) || (analysis?.avgContrast || 0) >= 38)) {
     style = "video-frame";
+    reasons.push("High-contrast frame sampled from your video -> Video Frame + Scrim recommended");
+  } else {
+    reasons.push(`${preset.name} niche defaults to ${style} layout`);
   }
 
   if (/\b(?:fail(?:s|ed|ing)?|crash(?:es|ed|ing)?|burns|dead|mistake(?:s)?|stop|broken|danger|warning)\b/i.test(clean)) {
@@ -303,9 +320,45 @@ export function recommendThumbnailConfig({
     theme = "emerald";
   }
 
+  // Analysis-driven Badge recommendation
+  const epMatch = optimizeTitleHook(clean).match(/\|\s*(EP\s*\d+|Part\s*\d+)$/i);
+  let recommendedBadge = "";
+  if (epMatch) {
+    recommendedBadge = epMatch[1].toUpperCase();
+  } else if (dur > 0 && dur <= 60) {
+    recommendedBadge = `${Math.round(dur)}s SHORT`;
+    reasons.push(`Detected ${Math.round(dur)}s runtime -> "${recommendedBadge}" sets instant expectations`);
+  } else if (dur >= 300) {
+    recommendedBadge = "DEEP DIVE";
+    reasons.push(`Long-form ${Math.round(dur / 60)}m video -> "DEEP DIVE" signals complete value`);
+  } else if (wpm >= 165) {
+    recommendedBadge = "FAST GUIDE";
+    reasons.push(`Fast speech (${wpm} WPM) -> "FAST GUIDE" highlights dense pacing`);
+  } else {
+    recommendedBadge = contentKind === "short" ? "60s SHORT" : preset.defaultBadge;
+  }
+
+  // Analysis-driven Thumbnail Hook (3-5 punchy words, never full long title)
+  let recommendedHook = extractThumbnailPunchline(clean || "Creator Studio", 4).headline;
+  if (transcriptText && (!clean || clean.length < 14)) {
+    const firstSentence = String(transcriptText).split(/[.!?]/)[0].trim();
+    const spokenPunch = extractThumbnailPunchline(firstSentence, 4).headline;
+    if (spokenPunch && spokenPunch.length >= 6) {
+      recommendedHook = spokenPunch;
+      reasons.push("Extracted opening spoken hook from Whisper AI transcript");
+    }
+  } else if (firstVoiceDelay !== null && firstVoiceDelay !== undefined && firstVoiceDelay > 1.8 && !/\b(?:WHY|HOW|STOP)\b/i.test(recommendedHook)) {
+    const words = recommendedHook.split(/\s+/).slice(0, 3).join(" ");
+    recommendedHook = `WHY ${words}`;
+    reasons.push(`Voice starts at ${firstVoiceDelay}s -> strengthened visual hook with "WHY" curiosity opener`);
+  }
+
   return {
     style,
     theme,
+    recommendedHook,
+    recommendedBadge,
+    reasons,
     dimensions: getThumbnailDimensions(contentKind),
   };
 }
@@ -949,6 +1002,10 @@ export function extractSearchTags(title, existingTags = [], contentKind = "video
   for (let i = 0; i < titleTokens.length - 1; i++) {
     suggestions.push(`${titleTokens[i]} ${titleTokens[i + 1]}`);
   }
+  if (titleTokens.length >= 2) {
+    const primaryPhrase = `${titleTokens[0]} ${titleTokens[1]}`;
+    suggestions.push(`${primaryPhrase} explained`, `${primaryPhrase} ${String(categoryId) === "26" ? "tutorial" : "guide"}`);
+  }
   for (const w of [...titleTokens, ...topSpoken, ...preset.sampleKeywords]) {
     if (w.length >= 3) suggestions.push(w);
   }
@@ -966,6 +1023,25 @@ export function extractSearchTags(title, existingTags = [], contentKind = "video
     charBudget += tag.length + 2;
   }
   return out;
+}
+
+export function suggestSelectableTags({
+  title = "",
+  existingTags = [],
+  categoryId = "27",
+  contentKind = "video",
+  transcriptText = "",
+} = {}) {
+  const cleanExisting = new Set(
+    (existingTags || [])
+      .map((t) => String(t).replace(/^#+/, "").replace(/\s+/g, " ").trim().toLowerCase())
+      .filter(Boolean)
+  );
+  const candidates = extractSearchTags(title, [], contentKind, categoryId, transcriptText);
+  return candidates.map((tag) => ({
+    tag,
+    selected: cleanExisting.has(tag),
+  }));
 }
 
 export function appendPlaylistsToDescription(caption = "", playlists = []) {

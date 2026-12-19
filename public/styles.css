@@ -642,6 +642,31 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   height: 160px;
 }
 
+.tag-suggest-wrap, .rec-pills-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.tag-chip {
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.tag-chip.selected {
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+  border-style: solid;
+  border-color: var(--primary);
+}
+
 .reach-box, .ai-box, .plan-box {
   background: var(--surface-2);
   border: 1px solid var(--border);

@@ -46,6 +46,7 @@ import {
   optimizeTitleHook,
   recommendThumbnailConfig,
   splitTitleForThumbnail,
+  suggestSelectableTags,
 } from "../public/reach.js";
 import {
   analyzePublishedVideoAudit,
@@ -316,7 +317,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.20.0");
+  assert.equal(ver.version, "0.21.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -555,4 +556,30 @@ test("uses 1080x1920 vertical dimensions for Shorts, 1280x720 for Videos, and sm
     hasFrame: true,
   });
   assert.equal(frameRec.style, "video-frame");
+});
+
+test("suggests interactive selectable search tags and recommends badge & hook from video analysis", () => {
+  const tags = suggestSelectableTags({
+    title: "API Gateway vs Load Balancer",
+    existingTags: ["api gateway"],
+    categoryId: "27",
+    contentKind: "video",
+    transcriptText: "rate limiting jwt auth routing envoy nginx backend",
+  });
+  assert.ok(tags.length >= 6);
+  assert.equal(tags.find((t) => t.tag === "api gateway")?.selected, true);
+  assert.equal(tags.some((t) => !t.selected && /load balancer|routing|envoy/i.test(t.tag)), true);
+
+  const analyzedShortRec = recommendThumbnailConfig({
+    title: "Consistent Hashing Explained",
+    categoryId: "27",
+    contentKind: "short",
+    hasFrame: true,
+    analysis: { durationSec: 54, firstVoiceDelaySec: 2.3, avgContrast: 44 },
+    transcriptText: "Stop cache meltdowns across Redis servers in 15ms",
+  });
+  assert.equal(analyzedShortRec.recommendedBadge, "54s SHORT");
+  assert.match(analyzedShortRec.recommendedHook, /^WHY /);
+  assert.equal(analyzedShortRec.style, "big-stat");
+  assert.ok(analyzedShortRec.reasons.length >= 2);
 });

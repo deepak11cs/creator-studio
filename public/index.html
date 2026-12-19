@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.20.0",
+          "softwareVersion": "0.21.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -279,9 +279,13 @@
           <div class="field full">
             <div class="targets-header">
               <label for="post-tags">Search Tags (comma-separated)</label>
-              <span id="hashtag-counter" class="muted">0 tags</span>
+              <div class="badges">
+                <button id="add-all-tags-btn" class="btn btn-ghost btn-xs hidden" type="button">Add All Suggested</button>
+                <span id="hashtag-counter" class="muted">0 tags</span>
+              </div>
             </div>
             <input id="post-tags" type="text" placeholder="system design, api gateway, backend engineering" />
+            <div id="post-suggested-tags" class="tag-suggest-wrap hidden" aria-label="Suggested search tags"></div>
           </div>
 
           <div class="field full">
@@ -291,6 +295,7 @@
             </div>
             <div class="media-box">
               <small id="niche-ctr-tip" class="muted"></small>
+              <div id="thumb-rec-bar" class="rec-pills-bar hidden"></div>
               <div class="form-grid compact" style="gap:8px">
                 <div class="field">
                   <label for="thumb-style">Layout Style</label>
@@ -511,7 +516,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.20.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.21.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -631,10 +636,14 @@
           </select>
         </div>
         <div class="field">
-          <label for="opt-tags">Search Tags (comma-separated)</label>
+          <div class="targets-header">
+            <label for="opt-tags">Search Tags (comma-separated)</label>
+            <button id="opt-add-all-tags-btn" class="btn btn-ghost btn-xs hidden" type="button">Add All</button>
+          </div>
           <input id="opt-tags" type="text" />
         </div>
       </div>
+      <div id="opt-suggested-tags" class="tag-suggest-wrap hidden" aria-label="Suggested search tags"></div>
 
       <div class="field">
         <label>Member &amp; Selected Playlists (links attached to description automatically)</label>
@@ -654,6 +663,7 @@
             <option value="short">9:16 Short (1080×1920)</option>
           </select>
         </div>
+        <div id="opt-thumb-rec-bar" class="rec-pills-bar hidden"></div>
         <div class="form-grid" style="gap:8px">
           <div class="field">
             <label for="opt-thumb-style">Style</label>
