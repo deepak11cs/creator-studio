@@ -218,6 +218,27 @@ export function buildScheduledPostRecord(input, accounts) {
   };
 }
 
+export function findOverdueScheduledPosts(posts, nowMs = Date.now(), graceMs = 90_000) {
+  const dueNow = [];
+  const overdue = [];
+
+  for (const p of posts || []) {
+    const dueTargets = [];
+    const overdueTargets = [];
+    for (const t of p.targets || []) {
+      if (t.status !== "scheduled") continue;
+      const schedMs = new Date(t.scheduledAt).getTime();
+      if (Number.isNaN(schedMs) || schedMs > nowMs) continue;
+      if (nowMs - schedMs > graceMs) overdueTargets.push(t);
+      else dueTargets.push(t);
+    }
+    if (dueTargets.length) dueNow.push({ post: p, targets: dueTargets });
+    if (overdueTargets.length) overdue.push({ post: p, targets: overdueTargets });
+  }
+
+  return { dueNow, overdue };
+}
+
 export function postsToCsv(posts) {
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [

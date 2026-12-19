@@ -1,4 +1,4 @@
-import { store, sanitizeAccountsForExport, postsToCsv } from "./db.js";
+import { store, sanitizeAccountsForExport, postsToCsv, findOverdueScheduledPosts } from "./db.js";
 import {
   buildOAuthPopupUrl,
   completeBrowserOAuth,
@@ -36,7 +36,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.17.0";
+const APP_VERSION = "0.17.1";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -61,6 +61,7 @@ const state = {
   attachedVideoBlob: null,
   lastAnalysis: null,
   transcriptText: "",
+  notifiedOverdueKey: "",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -364,6 +365,76 @@ async function refreshAll() {
   renderTemplatesSelect();
   renderPlaylistsSelect();
   renderGlobalPermissionAlert();
+  renderOverdueAlert();
+}
+
+function renderOverdueAlert() {
+  const banner = $("overdue-alert");
+  if (!banner) return;
+  const { overdue } = findOverdueScheduledPosts(state.posts, Date.now());
+  if (!overdue.length) {
+    banner.innerHTML = "";
+    banner.classList.add("hidden");
+    state.notifiedOverdueKey = "";
+    return;
+  }
+
+  banner.classList.remove("hidden");
+  const firstPost = overdue[0].post;
+  const count = overdue.length;
+  const summary =
+    count === 1
+      ? `"${firstPost.title}" got past its schedule (${new Date(firstPost.scheduledAt).toLocaleString()}).`
+      : `${count} scheduled videos got past schedule (including "${firstPost.title}").`;
+
+  if (!navigator.onLine) {
+    banner.innerHTML = `
+      <div>
+        <strong>Offline — waiting for connection:</strong>
+        <span>${escapeHtml(summary)} Creator Studio will notify you to Post Now or Reschedule once online.</span>
+      </div>
+    `;
+    return;
+  }
+
+  banner.innerHTML = `
+    <div>
+      <strong>Past Schedule (Back Online):</strong>
+      <span>${escapeHtml(summary)}</span>
+    </div>
+    <div class="badges">
+      <button class="btn btn-primary btn-xs" id="overdue-post-now-btn" type="button">Post Now</button>
+      <button class="btn btn-secondary btn-xs" id="overdue-reschedule-btn" type="button">Reschedule</button>
+    </div>
+  `;
+
+  $("overdue-post-now-btn")?.addEventListener("click", async () => {
+    await executeTargets(firstPost, (t) => t.status === "scheduled" || t.status === "failed");
+    await refreshAll();
+    showToast(`Published "${firstPost.title}"`);
+  });
+  $("overdue-reschedule-btn")?.addEventListener("click", () => {
+    loadPostIntoCompose(firstPost.id, false, { reschedule: true });
+  });
+
+  const overdueKey = overdue.map((o) => `${o.post.id}:${o.post.scheduledAt}`).join("|");
+  if (state.notifiedOverdueKey !== overdueKey) {
+    state.notifiedOverdueKey = overdueKey;
+    showToast(
+      count === 1
+        ? `Past schedule: "${firstPost.title}" — Reschedule or Post Now`
+        : `${count} videos past schedule — Reschedule or Post Now`,
+      true
+    );
+    if ("Notification" in globalThis && Notification.permission === "granted") {
+      try {
+        new Notification("Creator Studio: Video Past Schedule", {
+          body: `${summary} Open Queue to Reschedule or Post Now.`,
+          icon: "./icons/icon-192.png",
+        });
+      } catch {}
+    }
+  }
 }
 
 function renderActiveAccountSelect() {
@@ -512,6 +583,9 @@ function renderQueue() {
           .join("");
 
         const catLabel = YOUTUBE_CATEGORIES.find((c) => c.id === String(p.categoryId || "27"))?.label || "Education";
+        const isOverdue = p.targets.some(
+          (t) => t.status === "scheduled" && new Date(t.scheduledAt).getTime() <= Date.now()
+        );
         const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
         return `
         <article class="post-card">
@@ -521,9 +595,11 @@ function renderQueue() {
               <div class="muted">${escapeHtml(p.contentKind)} · ${escapeHtml(p.visibility)} · ${escapeHtml(catLabel.replace(" (Recommended)", ""))} · Scheduled: ${escapeHtml(when)}</div>
             </div>
             <div class="badges">
+              ${isOverdue ? `<span class="pill pill-err">Past Schedule</span>` : ""}
               ${p.thumbnailDataUrl ? `<span class="pill pill-ok">1280×720 Thumb</span>` : ""}
               ${p.playlistUrl || p.playlistId ? `<span class="pill">Playlist</span>` : ""}
-              ${canPublish ? `<button class="btn btn-primary btn-xs" data-publish-id="${escapeHtml(p.id)}" type="button">Publish Now</button>` : ""}
+              ${canPublish ? `<button class="btn btn-primary btn-xs" data-publish-id="${escapeHtml(p.id)}" type="button">${isOverdue ? "Post Now" : "Publish Now"}</button>` : ""}
+              ${isOverdue ? `<button class="btn btn-secondary btn-xs" data-reschedule-id="${escapeHtml(p.id)}" type="button">Reschedule</button>` : ""}
               <button class="btn btn-secondary btn-xs" data-duplicate-id="${escapeHtml(p.id)}" type="button">Duplicate</button>
               <button class="btn btn-secondary btn-xs" data-edit-id="${escapeHtml(p.id)}" type="button">Edit</button>
               <button class="btn btn-danger btn-xs" data-delete-post-id="${escapeHtml(p.id)}" type="button">Delete</button>
@@ -862,13 +938,21 @@ function updateComposePermissionWarning() {
   $("compose-fix-perm-btn")?.addEventListener("click", startYouTubeOAuth);
 }
 
-async function loadPostIntoCompose(postId, asDuplicate = false) {
+async function loadPostIntoCompose(postId, asDuplicate = false, { reschedule = false } = {}) {
   const post = state.posts.find((p) => p.id === postId);
   if (!post) return;
   $("edit-post-id").value = asDuplicate ? "" : post.id;
-  $("compose-heading").textContent = asDuplicate ? "Duplicate & Schedule Video" : "Edit Scheduled Video";
+  $("compose-heading").textContent = asDuplicate
+    ? "Duplicate & Schedule Video"
+    : reschedule
+    ? "Reschedule Overdue Video"
+    : "Edit Scheduled Video";
   $("compose-reset-btn").classList.remove("hidden");
-  $("save-schedule-btn").textContent = asDuplicate ? "Schedule Video" : "Save Changes";
+  $("save-schedule-btn").textContent = asDuplicate
+    ? "Schedule Video"
+    : reschedule
+    ? "Save New Schedule"
+    : "Save Changes";
   $("post-title").value = asDuplicate ? `${post.title} (Copy)` : post.title;
   $("post-caption").value = post.caption;
   $("post-kind").value = post.contentKind === "short" ? "short" : "video";
@@ -890,7 +974,8 @@ async function loadPostIntoCompose(postId, asDuplicate = false) {
   $("post-tags").value = (post.tags || []).join(", ");
   $("post-media-asset-id").value = post.mediaAssetId || "";
   $("post-media-url").value = post.mediaUrl || "";
-  $("post-scheduled-at").value = asDuplicate ? toLocalInputValue() : toLocalInputValue(post.scheduledAt);
+  $("post-scheduled-at").value =
+    asDuplicate || reschedule ? toLocalInputValue() : toLocalInputValue(post.scheduledAt);
   state.selectedAccountIds = new Set(post.targets.map((t) => t.accountId));
   state.attachedVideoBlob = null;
   state.lastAnalysis = null;
@@ -965,22 +1050,24 @@ async function executeTargets(post, targetFilterFn, { useNativeYouTubeSchedule =
 }
 
 async function runForegroundScheduler() {
-  if (state.schedulerBusy) return;
+  if (state.schedulerBusy || !navigator.onLine) return;
   state.schedulerBusy = true;
   try {
     const nowMs = Date.now();
     const posts = await store.listPosts();
+    const { dueNow, overdue } = findOverdueScheduledPosts(posts, nowMs);
     let touched = false;
-    for (const post of posts) {
-      const due = post.targets.filter(
-        (t) => t.status === "scheduled" && new Date(t.scheduledAt).getTime() <= nowMs
-      );
-      if (!due.length) continue;
+    for (const { post, targets } of dueNow) {
       touched = true;
-      const dueIds = new Set(due.map((t) => t.id));
+      const dueIds = new Set(targets.map((t) => t.id));
       await executeTargets(post, (t) => dueIds.has(t.id), { useNativeYouTubeSchedule: false });
     }
-    if (touched) await refreshAll();
+    if (touched) {
+      await refreshAll();
+    } else if (overdue.length) {
+      state.posts = posts;
+      renderOverdueAlert();
+    }
   } finally {
     state.schedulerBusy = false;
   }
@@ -1046,7 +1133,9 @@ async function submitPost(publishImmediately) {
   }
 
   const useNativeYt = $("yt-native-schedule").checked && !publishImmediately;
-  if (publishImmediately) {
+  if (!navigator.onLine) {
+    showToast("Saved offline — will wait until back online");
+  } else if (publishImmediately) {
     await executeTargets(post, () => true, { useNativeYouTubeSchedule: false });
   } else if (useNativeYt) {
     const ytOAuthIds = new Set();
@@ -1533,17 +1622,24 @@ function wireEvents() {
 
   $("queue-list").addEventListener("click", async (e) => {
     const pubId = e.target.dataset.publishId;
+    const reschedId = e.target.dataset.rescheduleId;
     const dupId = e.target.dataset.duplicateId;
     const editId = e.target.dataset.editId;
     const delId = e.target.dataset.deletePostId;
     try {
       if (pubId) {
+        if (!navigator.onLine) {
+          showToast("Device is offline — wait until back online to post", true);
+          return;
+        }
         const post = await store.getPost(pubId);
         if (post) {
           await executeTargets(post, (t) => t.status === "scheduled" || t.status === "failed");
           await refreshAll();
           showToast("Publish completed");
         }
+      } else if (reschedId) {
+        await loadPostIntoCompose(reschedId, false, { reschedule: true });
       } else if (dupId) {
         await loadPostIntoCompose(dupId, true);
       } else if (editId) {
@@ -1629,7 +1725,7 @@ function wireEvents() {
           });
         } catch {}
       }
-      await Promise.all([refreshAll(), loadSettingsAndReadiness()]);
+      await Promise.all([refreshAll(), initAppServices()]);
       showToast("Backup imported (reconnect OAuth channels if needed)");
     } catch (err) {
       showToast(`Invalid backup file: ${err.message}`, true);
@@ -1694,8 +1790,16 @@ function wireEvents() {
     }
   });
 
-  window.addEventListener("online", () => $("offline-pill").classList.add("hidden"));
-  window.addEventListener("offline", () => $("offline-pill").classList.remove("hidden"));
+  window.addEventListener("online", () => {
+    $("offline-pill").classList.add("hidden");
+    renderOverdueAlert();
+    renderQueue();
+    runForegroundScheduler();
+  });
+  window.addEventListener("offline", () => {
+    $("offline-pill").classList.remove("hidden");
+    renderOverdueAlert();
+  });
 }
 
 function hasUnsavedComposeDraft() {

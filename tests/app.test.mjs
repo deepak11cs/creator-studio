@@ -9,6 +9,7 @@ import {
   sanitizeAccountView,
   sanitizeAccountsForExport,
   postsToCsv,
+  findOverdueScheduledPosts,
 } from "../public/db.js";
 import {
   buildOAuthPopupUrl,
@@ -310,7 +311,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.17.0");
+  assert.equal(ver.version, "0.17.1");
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);
@@ -442,4 +443,33 @@ test("runs local voice DSP metrics, SRT formatting, duration estimates, and reac
   const srt = chunksToSrt([{ timestamp: [0, 2.5], text: "Welcome to System Design" }]);
   assert.match(srt, /00:00:00,000 --> 00:00:02,500/);
   assert.match(srt, /Welcome to System Design/);
+});
+
+test("separates on-time due schedules from past-schedule offline overdue posts", () => {
+  const nowMs = Date.UTC(2026, 11, 19, 12, 0, 0);
+  const posts = [
+    {
+      id: "on-time",
+      title: "Right On Schedule",
+      scheduledAt: new Date(nowMs - 20_000).toISOString(),
+      targets: [{ id: "t1", status: "scheduled", scheduledAt: new Date(nowMs - 20_000).toISOString() }],
+    },
+    {
+      id: "missed",
+      title: "Missed Offline",
+      scheduledAt: new Date(nowMs - 600_000).toISOString(),
+      targets: [{ id: "t2", status: "scheduled", scheduledAt: new Date(nowMs - 600_000).toISOString() }],
+    },
+    {
+      id: "already-done",
+      title: "Already Uploaded",
+      scheduledAt: new Date(nowMs - 600_000).toISOString(),
+      targets: [{ id: "t3", status: "published", scheduledAt: new Date(nowMs - 600_000).toISOString() }],
+    },
+  ];
+  const { dueNow, overdue } = findOverdueScheduledPosts(posts, nowMs, 90_000);
+  assert.equal(dueNow.length, 1);
+  assert.equal(dueNow[0].post.id, "on-time");
+  assert.equal(overdue.length, 1);
+  assert.equal(overdue[0].post.id, "missed");
 });
