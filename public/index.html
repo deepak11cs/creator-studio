@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.23.0",
+          "softwareVersion": "0.24.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -327,6 +327,16 @@
                   <input id="thumb-badge" type="text" placeholder="e.g. EP 18 / BENCHMARK" />
                 </div>
               </div>
+              <div id="thumb-frame-picker-wrap" class="hidden" style="margin-top:6px">
+                <div class="targets-header">
+                  <label style="font-size:0.78rem">Video Screen Behind Thumbnail</label>
+                  <label class="inline-check" style="margin:0;font-size:0.76rem">
+                    <input id="thumb-blur-bg" type="checkbox" checked />
+                    <span>Blur selected screen behind thumbnail</span>
+                  </label>
+                </div>
+                <div id="thumb-frame-strip" class="frame-strip" aria-label="Select video screen frame"></div>
+              </div>
               <div class="media-upload-row" style="margin-top:4px">
                 <button id="gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate 1280×720</button>
                 <label class="btn btn-secondary btn-xs" style="cursor:pointer">
@@ -366,15 +376,21 @@
                   <span id="ai-status-pill" class="pill">Ready</span>
                 </div>
                 <div id="ai-estimate-line" class="muted" style="font-size:0.78rem"></div>
+                <label class="inline-check" style="margin:2px 0;font-size:0.78rem">
+                  <input id="auto-srt-toggle" type="checkbox" checked />
+                  <span>Auto-generate local transcript &amp; <code>.srt</code> captions when video is attached</span>
+                </label>
                 <div class="media-upload-row">
                   <button id="analyze-video-btn" class="btn btn-primary btn-xs" type="button">Analyze Voice &amp; Frames (Fast)</button>
                   <button id="transcribe-ai-btn" class="btn btn-secondary btn-xs" type="button">Run Whisper AI Transcript + .SRT</button>
                   <button id="apply-analysis-btn" class="btn btn-primary btn-xs hidden" type="button">Apply AI Fixes</button>
+                  <button id="download-srt-btn" class="btn btn-ghost btn-xs hidden" type="button">Download .SRT</button>
                 </div>
                 <div id="ai-metrics-grid" class="ai-metrics-row hidden"></div>
                 <ul id="ai-suggestions-list" class="plan-list hidden"></ul>
                 <details id="ai-captions-details" class="hidden" style="margin-top:4px">
-                  <summary style="cursor:pointer;font-size:0.8rem;font-weight:600">Generated English Captions (.srt) — uploads automatically with video</summary>
+                  <summary style="cursor:pointer;font-size:0.8rem;font-weight:600">Generated Local Transcript &amp; Captions (.srt) — uploads automatically with video</summary>
+                  <textarea id="post-transcript-view" rows="2" readonly style="margin-top:6px;font-size:0.78rem" placeholder="Auto-generated plain transcript..."></textarea>
                   <textarea id="post-caption-srt" rows="4" style="margin-top:6px;font-size:0.78rem" placeholder="SRT captions appear here..."></textarea>
                 </details>
               </div>
@@ -516,7 +532,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.23.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.24.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -605,6 +621,7 @@
           <div class="media-upload-row">
             <button id="opt-analyze-voice-btn" class="btn btn-secondary btn-xs hidden" type="button">Analyze Voice &amp; Frames (Fast)</button>
             <button id="opt-transcribe-ai-btn" class="btn btn-secondary btn-xs hidden" type="button">Run Whisper AI (.srt Captions)</button>
+            <button id="opt-download-srt-btn" class="btn btn-ghost btn-xs hidden" type="button">Download .SRT</button>
             <span id="opt-ai-status" class="muted" style="font-size:0.76rem"></span>
           </div>
           <textarea id="opt-caption-srt" rows="3" class="hidden" style="font-size:0.76rem" placeholder="Generated .srt captions will upload on save..."></textarea>
@@ -694,6 +711,16 @@
             <label for="opt-thumb-badge">Badge</label>
             <input id="opt-thumb-badge" type="text" placeholder="e.g. EP 18" />
           </div>
+        </div>
+        <div id="opt-thumb-frame-picker-wrap" class="hidden" style="margin-top:6px">
+          <div class="targets-header">
+            <label style="font-size:0.78rem">Video Screen Behind Thumbnail</label>
+            <label class="inline-check" style="margin:0;font-size:0.76rem">
+              <input id="opt-thumb-blur-bg" type="checkbox" checked />
+              <span>Blur selected screen behind thumbnail</span>
+            </label>
+          </div>
+          <div id="opt-thumb-frame-strip" class="frame-strip" aria-label="Select video screen frame"></div>
         </div>
         <div class="media-upload-row" style="margin-top:4px">
           <button id="opt-gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate New Thumbnail</button>

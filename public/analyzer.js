@@ -469,6 +469,17 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
     let hookMotion = 0;
     let brightSum = 0;
     let contrastSum = 0;
+    const isPortrait = height > width;
+    const thumbW = isPortrait ? 405 : 720;
+    const thumbH = isPortrait ? 720 : 405;
+    const thumbCanvas = document.createElement("canvas");
+    thumbCanvas.width = thumbW;
+    thumbCanvas.height = thumbH;
+    const thumbCtx = thumbCanvas.getContext("2d");
+    const thumbScale = Math.max(thumbW / width, thumbH / height);
+    const tdw = width * thumbScale;
+    const tdh = height * thumbScale;
+    const sampledFrames = [];
 
     for (let i = 0; i < sampleTimes.length; i++) {
       const t = sampleTimes[i];
@@ -491,6 +502,28 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
         stats.sharpness * 1.4 +
         (stats.avgSaturation || 0) * 28 -
         Math.abs(stats.brightness - 135) * 0.2;
+
+      let frameUrl = "";
+      if (thumbCtx) {
+        thumbCtx.fillStyle = "#090d16";
+        thumbCtx.fillRect(0, 0, thumbW, thumbH);
+        thumbCtx.drawImage(video, (thumbW - tdw) / 2, (thumbH - tdh) / 2, tdw, tdh);
+        frameUrl = thumbCanvas.toDataURL("image/jpeg", 0.82);
+      }
+      const composition = {
+        safeTextZone: stats.safeTextZone,
+        safeVerticalZone: stats.safeVerticalZone,
+        focusPoint: stats.focusPoint,
+        dominantTone: stats.dominantTone,
+        avgSaturation: stats.avgSaturation,
+      };
+      sampledFrames.push({
+        timeSec: Number(t.toFixed(1)),
+        dataUrl: frameUrl,
+        score: Math.round(frameScore),
+        composition,
+      });
+
       if (frameScore > bestScore) {
         bestScore = frameScore;
         bestTime = t;
@@ -499,7 +532,6 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
     }
 
     // Capture full best frame cleanly once (preserve vertical 9:16 resolution for vertical videos)
-    const isPortrait = height > width;
     const targetW = isPortrait ? 1080 : 1280;
     const targetH = isPortrait ? 1920 : 720;
     video.currentTime = bestTime;
@@ -517,6 +549,8 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
     fCtx.fillRect(0, 0, targetW, targetH);
     fCtx.drawImage(video, (targetW - dw) / 2, (targetH - dh) / 2, dw, dh);
     const bestFrameDataUrl = fullCanvas.toDataURL("image/jpeg", 0.9);
+    const bestIdx = sampledFrames.findIndex((f) => f.timeSec === Number(bestTime.toFixed(1)));
+    if (bestIdx >= 0) sampledFrames[bestIdx].dataUrl = bestFrameDataUrl;
 
     return {
       durationSec: Number(durationSec.toFixed(1)),
@@ -527,6 +561,7 @@ export async function readVideoMetadataAndSample(fileOrBlob, { maxSamples = 6 } 
       hookMotion: Math.round(hookMotion),
       bestFrameTimeSec: Number(bestTime.toFixed(1)),
       bestFrameDataUrl,
+      sampledFrames,
       frameComposition: bestStats
         ? {
             safeTextZone: bestStats.safeTextZone,

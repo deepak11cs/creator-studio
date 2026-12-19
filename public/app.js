@@ -45,7 +45,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.23.0";
+const APP_VERSION = "0.24.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -69,6 +69,8 @@ const state = {
   previewObjectUrl: null,
   attachedVideoBlob: null,
   lastAnalysis: null,
+  selectedFrameUrl: "",
+  selectedFrameComposition: null,
   transcriptText: "",
   notifiedOverdueKey: "",
   opt: {
@@ -80,6 +82,8 @@ const state = {
     selectedPlaylistIds: new Set(),
     localBlob: null,
     localAnalysis: null,
+    selectedFrameUrl: "",
+    selectedFrameComposition: null,
     transcriptText: "",
   },
 };
@@ -138,6 +142,63 @@ function switchTab(tab) {
   const panel = $(`tab-${tab}`);
   if (panel) panel.classList.add("active");
   if (location.hash !== `#${tab}`) history.replaceState(null, "", `#${tab}`);
+}
+
+function renderFramePickerStrip({ wrapEl, stripEl, frames = [], selectedUrl = "" }) {
+  if (!wrapEl || !stripEl) return;
+  const list = (frames || []).filter((f) => f?.dataUrl);
+  if (!list.length) {
+    wrapEl.classList.add("hidden");
+    stripEl.innerHTML = "";
+    return;
+  }
+  wrapEl.classList.remove("hidden");
+  const noneSelected = !selectedUrl;
+  const tiles = list
+    .map((f, idx) => {
+      const active = selectedUrl === f.dataUrl;
+      return `
+        <button class="frame-chip ${active ? "selected" : ""}" data-frame-idx="${idx}" type="button" title="Select frame at ${f.timeSec}s (Score: ${f.score})">
+          <img src="${f.dataUrl}" alt="Frame at ${f.timeSec}s" />
+          <span class="frame-chip-time">${f.timeSec}s</span>
+        </button>
+      `;
+    })
+    .join("");
+  stripEl.innerHTML = `
+    <button class="frame-chip ${noneSelected ? "selected" : ""}" data-frame-idx="-1" type="button" title="Solid gradient background">None</button>
+    ${tiles}
+  `;
+}
+
+async function runAutoVideoAndSrtPipeline({
+  blob,
+  contentKind = "video",
+  autoSrt = true,
+  onProgress = () => {},
+  onAnalysisDone = async () => {},
+  onSrtDone = async () => {},
+  onSrtFailed = () => {},
+}) {
+  const analysis = await analyzeVideoLocally(blob, {
+    contentKind,
+    onProgress,
+  });
+  await onAnalysisDone(analysis);
+  if (!autoSrt || !analysis?.pcm16k) return { analysis, aiRes: null };
+
+  onProgress("Step 2/2: Auto-generating local transcript & .srt...");
+  try {
+    const aiRes = await runOnDeviceSpeechAI(analysis.pcm16k, {
+      durationSec: analysis.durationSec || 60,
+      onProgress,
+    });
+    await onSrtDone(analysis, aiRes);
+    return { analysis, aiRes };
+  } catch (err) {
+    onSrtFailed(err);
+    return { analysis, aiRes: null };
+  }
 }
 
 function renderTagSuggestBar({
@@ -256,6 +317,12 @@ function refreshComposeRecommendations(applyDefaults = false) {
   const title = $("post-title").value;
   const categoryId = $("post-category").value;
   const contentKind = $("post-kind").value;
+  const activeAnalysis = state.lastAnalysis
+    ? {
+        ...state.lastAnalysis,
+        frameComposition: state.selectedFrameComposition || state.lastAnalysis.frameComposition,
+      }
+    : null;
   renderTagSuggestBar({
     tagsInput: $("post-tags"),
     container: $("post-suggested-tags"),
@@ -274,8 +341,8 @@ function refreshComposeRecommendations(applyDefaults = false) {
     title,
     categoryId,
     contentKind,
-    hasFrame: Boolean(state.lastAnalysis?.bestFrameDataUrl),
-    analysis: state.lastAnalysis,
+    hasFrame: Boolean(state.selectedFrameUrl || state.lastAnalysis?.bestFrameDataUrl),
+    analysis: activeAnalysis,
     transcriptText: state.transcriptText,
     applyDefaults,
   });
@@ -341,6 +408,13 @@ async function generateComposeThumbnail() {
   const title = $("post-title").value.trim();
   if (!title) return showToast("Enter a Video Title first to generate thumbnail", true);
   const style = $("thumb-style")?.value || "proof-card";
+  const frameDataUrl = state.selectedFrameUrl || "";
+  const activeAnalysis = state.lastAnalysis
+    ? {
+        ...state.lastAnalysis,
+        frameComposition: state.selectedFrameComposition || state.lastAnalysis.frameComposition,
+      }
+    : null;
   const dataUrl = await generateCustomThumbnailDataUrl({
     title,
     hookText: $("thumb-hook")?.value.trim() || "",
@@ -349,8 +423,9 @@ async function generateComposeThumbnail() {
     theme: $("thumb-theme")?.value || "indigo",
     categoryId: $("post-category")?.value || "27",
     contentKind: $("post-kind")?.value || "video",
-    frameDataUrl: state.lastAnalysis?.bestFrameDataUrl || "",
-    analysis: state.lastAnalysis,
+    frameDataUrl,
+    blurBg: Boolean($("thumb-blur-bg")?.checked),
+    analysis: activeAnalysis,
     transcriptText: state.transcriptText,
   });
   setThumbnailDataUrl(dataUrl);
@@ -1442,6 +1517,14 @@ function setOptimizerThumbnail(dataUrl) {
 async function generateOptimizerThumbnail() {
   const title = $("opt-title").value.trim() || state.opt.videoData?.title || "YouTube Video";
   const contentKind = $("opt-kind")?.value || "video";
+  const frameDataUrl = state.opt.selectedFrameUrl || "";
+  const activeAnalysis = state.opt.localAnalysis
+    ? {
+        ...state.opt.localAnalysis,
+        frameComposition:
+          state.opt.selectedFrameComposition || state.opt.localAnalysis.frameComposition,
+      }
+    : null;
   const dataUrl = await generateCustomThumbnailDataUrl({
     title,
     hookText: $("opt-thumb-hook")?.value.trim() || "",
@@ -1450,8 +1533,9 @@ async function generateOptimizerThumbnail() {
     theme: $("opt-thumb-theme")?.value || "indigo",
     categoryId: $("opt-category")?.value || "27",
     contentKind,
-    frameDataUrl: state.opt.localAnalysis?.bestFrameDataUrl || "",
-    analysis: state.opt.localAnalysis,
+    frameDataUrl,
+    blurBg: Boolean($("opt-thumb-blur-bg")?.checked),
+    analysis: activeAnalysis,
     transcriptText: state.opt.transcriptText,
   });
   setOptimizerThumbnail(dataUrl);
@@ -1572,6 +1656,8 @@ async function openVideoOptimizer(accountId, videoId) {
     selectedPlaylistIds: new Set(),
     localBlob: null,
     localAnalysis: null,
+    selectedFrameUrl: "",
+    selectedFrameComposition: null,
     transcriptText: "",
   };
   $("opt-modal-sub").textContent = "Loading live YouTube metadata & checking playlists...";
@@ -1581,6 +1667,8 @@ async function openVideoOptimizer(accountId, videoId) {
   $("opt-thumb-badge").value = "";
   $("opt-caption-srt").value = "";
   $("opt-caption-srt").classList.add("hidden");
+  $("opt-download-srt-btn")?.classList.add("hidden");
+  $("opt-thumb-frame-picker-wrap")?.classList.add("hidden");
   $("opt-local-video-input").value = "";
   $("opt-analyze-voice-btn").classList.add("hidden");
   $("opt-transcribe-ai-btn").classList.add("hidden");
@@ -1818,11 +1906,33 @@ function wireEvents() {
   });
   $("load-playlists-btn").addEventListener("click", () => loadChannelPlaylists(true));
 
-  for (const id of ["thumb-style", "thumb-theme"]) {
+  for (const id of ["thumb-style", "thumb-theme", "thumb-blur-bg"]) {
     $(id)?.addEventListener("change", () => {
       if ($("post-title").value.trim()) generateComposeThumbnail();
     });
   }
+  $("thumb-frame-strip")?.addEventListener("click", async (e) => {
+    const chip = e.target.closest?.("[data-frame-idx]");
+    if (!chip) return;
+    const idx = Number(chip.dataset.frameIdx);
+    if (idx < 0) {
+      state.selectedFrameUrl = "";
+      state.selectedFrameComposition = null;
+    } else {
+      const f = state.lastAnalysis?.sampledFrames?.[idx];
+      if (!f) return;
+      state.selectedFrameUrl = f.dataUrl;
+      state.selectedFrameComposition = f.composition || null;
+    }
+    renderFramePickerStrip({
+      wrapEl: $("thumb-frame-picker-wrap"),
+      stripEl: $("thumb-frame-strip"),
+      frames: state.lastAnalysis?.sampledFrames || [],
+      selectedUrl: state.selectedFrameUrl,
+    });
+    refreshComposeRecommendations(false);
+    if ($("post-title").value.trim()) await generateComposeThumbnail();
+  });
   for (const id of ["thumb-hook", "thumb-badge"]) {
     $(id)?.addEventListener("input", () => {
       if ($("post-thumbnail-data").value && $("post-title").value.trim()) generateComposeThumbnail();
@@ -1937,36 +2047,84 @@ function wireEvents() {
     showToast(`Title, metadata, category & ${rec.dimensions.label} CTR thumbnail optimized`);
   });
 
-  $("analyze-video-btn")?.addEventListener("click", async () => {
-    const blob = state.attachedVideoBlob;
-    if (!blob) return showToast("Attach a local video file first", true);
+  const applyComposeAnalysis = async (blob, analysis) => {
+    state.lastAnalysis = analysis;
+    state.selectedFrameUrl = analysis.bestFrameDataUrl || "";
+    state.selectedFrameComposition = analysis.frameComposition || null;
+    renderFramePickerStrip({
+      wrapEl: $("thumb-frame-picker-wrap"),
+      stripEl: $("thumb-frame-strip"),
+      frames: analysis.sampledFrames || [],
+      selectedUrl: state.selectedFrameUrl,
+    });
+    refreshVideoEstimate(blob, analysis.durationSec);
+    renderAnalysisOutput(analysis);
+    refreshComposeRecommendations(true);
+    if ($("post-title").value.trim()) await generateComposeThumbnail();
+    renderUploadPlanBox();
+  };
+
+  const applyComposeSrt = async (analysis, aiRes) => {
+    state.transcriptText = aiRes.text;
+    if ($("post-transcript-view")) $("post-transcript-view").value = aiRes.text;
+    if ($("post-caption-srt")) {
+      $("post-caption-srt").value = aiRes.srt;
+      $("ai-captions-details")?.classList.remove("hidden");
+    }
+    $("download-srt-btn")?.classList.remove("hidden");
+    renderAnalysisOutput(analysis, aiRes);
+    refreshComposeRecommendations(true);
+    if ($("post-title").value.trim()) await generateComposeThumbnail();
+    renderUploadPlanBox();
+  };
+
+  const runComposeScan = async (blob, runSrt) => {
     const pill = $("ai-status-pill");
-    const btn = $("analyze-video-btn");
-    btn.disabled = true;
-    pill.textContent = "Analyzing...";
+    const scanBtn = $("analyze-video-btn");
+    const srtBtn = $("transcribe-ai-btn");
+    if (scanBtn) scanBtn.disabled = true;
+    if (srtBtn) srtBtn.disabled = true;
+    pill.textContent = "Scanning frames & voice...";
+    pill.className = "pill";
     try {
-      const analysis = await analyzeVideoLocally(blob, {
+      const { analysis, aiRes } = await runAutoVideoAndSrtPipeline({
+        blob,
         contentKind: $("post-kind").value,
+        autoSrt: runSrt,
         onProgress: (msg) => {
           pill.textContent = msg;
         },
+        onAnalysisDone: (a) => applyComposeAnalysis(blob, a),
+        onSrtDone: (a, res) => applyComposeSrt(a, res),
+        onSrtFailed: (err) => {
+          pill.textContent = `Scan done (${state.lastAnalysis?.elapsedSec || 0}s) · AI unavailable`;
+          pill.className = "pill pill-warn";
+          showToast(`Frame/voice ready, auto-.srt skipped: ${err.message}`, true);
+        },
       });
-      state.lastAnalysis = analysis;
-      pill.textContent = `Done in ${analysis.elapsedSec}s`;
-      pill.className = "pill pill-ok";
-      refreshVideoEstimate(blob, analysis.durationSec);
-      renderAnalysisOutput(analysis);
-      refreshComposeRecommendations(true);
-      if ($("post-title").value.trim()) await generateComposeThumbnail();
-      renderUploadPlanBox();
-      showToast(`Voice & frame scan done (${analysis.elapsedSec}s) — AI styled thumbnail updated`);
+      if (aiRes) {
+        pill.textContent = `AI done in ${aiRes.elapsedSec}s (${aiRes.realWpm} WPM)`;
+        pill.className = "pill pill-ok";
+        showToast(`Local transcript, .srt & AI thumbnail ready (${aiRes.elapsedSec}s)`);
+      } else if (!runSrt) {
+        pill.textContent = `Done in ${analysis.elapsedSec}s`;
+        pill.className = "pill pill-ok";
+        showToast(`Voice & ${analysis.sampledFrames?.length || 1} video screens scanned (${analysis.elapsedSec}s)`);
+      }
     } catch (err) {
       pill.textContent = "Failed";
       pill.className = "pill pill-err";
       showToast(err.message, true);
     } finally {
-      btn.disabled = false;
+      if (scanBtn) scanBtn.disabled = false;
+      if (srtBtn) srtBtn.disabled = false;
     }
+  };
+
+  $("analyze-video-btn")?.addEventListener("click", async () => {
+    const blob = state.attachedVideoBlob;
+    if (!blob) return showToast("Attach a local video file first", true);
+    await runComposeScan(blob, false);
   });
 
   $("transcribe-ai-btn")?.addEventListener("click", async () => {
@@ -1977,13 +2135,8 @@ function wireEvents() {
     btn.disabled = true;
     try {
       if (!state.lastAnalysis?.pcm16k) {
-        pill.textContent = "Preparing audio...";
-        state.lastAnalysis = await analyzeVideoLocally(blob, {
-          contentKind: $("post-kind").value,
-          onProgress: (msg) => {
-            pill.textContent = msg;
-          },
-        });
+        await runComposeScan(blob, true);
+        return;
       }
       const aiRes = await runOnDeviceSpeechAI(state.lastAnalysis.pcm16k, {
         durationSec: state.lastAnalysis.durationSec || 60,
@@ -1991,18 +2144,10 @@ function wireEvents() {
           pill.textContent = msg;
         },
       });
-      state.transcriptText = aiRes.text;
-      if ($("post-caption-srt")) {
-        $("post-caption-srt").value = aiRes.srt;
-        $("ai-captions-details")?.classList.remove("hidden");
-      }
+      await applyComposeSrt(state.lastAnalysis, aiRes);
       pill.textContent = `AI done in ${aiRes.elapsedSec}s (${aiRes.realWpm} WPM)`;
       pill.className = "pill pill-ok";
-      renderAnalysisOutput(state.lastAnalysis, aiRes);
-      refreshComposeRecommendations(true);
-      if ($("post-title").value.trim()) await generateComposeThumbnail();
-      renderUploadPlanBox();
-      showToast(`Whisper AI finished (${aiRes.elapsedSec}s) — thumbnail, spoken tags & .srt updated`);
+      showToast(`Whisper AI finished (${aiRes.elapsedSec}s) — transcript, .srt & thumbnail updated`);
     } catch (err) {
       pill.textContent = "AI Unavailable";
       pill.className = "pill pill-warn";
@@ -2010,6 +2155,12 @@ function wireEvents() {
     } finally {
       btn.disabled = false;
     }
+  });
+
+  $("download-srt-btn")?.addEventListener("click", () => {
+    const srt = $("post-caption-srt")?.value.trim();
+    if (!srt) return showToast("No generated .srt captions yet", true);
+    downloadTextFile("captions.srt", srt, "application/x-subrip;charset=utf-8");
   });
 
   $("apply-analysis-btn")?.addEventListener("click", async () => {
@@ -2113,11 +2264,19 @@ function wireEvents() {
       $("upload-status").textContent = `Attached: ${saved.filename}`;
       state.attachedVideoBlob = file;
       state.lastAnalysis = null;
+      state.selectedFrameUrl = "";
+      state.selectedFrameComposition = null;
       state.transcriptText = "";
+      if ($("post-transcript-view")) $("post-transcript-view").value = "";
+      if ($("post-caption-srt")) $("post-caption-srt").value = "";
+      $("ai-captions-details")?.classList.add("hidden");
+      $("download-srt-btn")?.classList.add("hidden");
+      $("thumb-frame-picker-wrap")?.classList.add("hidden");
       renderAnalysisOutput(null);
       showMediaPreview(file, saved.filename);
       refreshVideoEstimate(file);
-      showToast("Video attached — tap Analyze Voice & Frames when ready");
+      const autoSrt = Boolean($("auto-srt-toggle")?.checked);
+      await runComposeScan(file, autoSrt);
     } catch (err) {
       $("upload-status").textContent = "";
       showToast(err.message, true);
@@ -2340,11 +2499,33 @@ function wireEvents() {
   for (const id of ["opt-title", "opt-tags", "opt-description"]) {
     $(id)?.addEventListener("input", refreshOptimizerAudit);
   }
-  for (const id of ["opt-thumb-style", "opt-thumb-theme"]) {
+  for (const id of ["opt-thumb-style", "opt-thumb-theme", "opt-thumb-blur-bg"]) {
     $(id)?.addEventListener("change", () => {
-      if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
+      if ($("opt-thumbnail-data").value || state.opt.selectedFrameUrl) generateOptimizerThumbnail();
     });
   }
+  $("opt-thumb-frame-strip")?.addEventListener("click", async (e) => {
+    const chip = e.target.closest?.("[data-frame-idx]");
+    if (!chip) return;
+    const idx = Number(chip.dataset.frameIdx);
+    if (idx < 0) {
+      state.opt.selectedFrameUrl = "";
+      state.opt.selectedFrameComposition = null;
+    } else {
+      const f = state.opt.localAnalysis?.sampledFrames?.[idx];
+      if (!f) return;
+      state.opt.selectedFrameUrl = f.dataUrl;
+      state.opt.selectedFrameComposition = f.composition || null;
+    }
+    renderFramePickerStrip({
+      wrapEl: $("opt-thumb-frame-picker-wrap"),
+      stripEl: $("opt-thumb-frame-strip"),
+      frames: state.opt.localAnalysis?.sampledFrames || [],
+      selectedUrl: state.opt.selectedFrameUrl,
+    });
+    refreshOptimizerAudit();
+    await generateOptimizerThumbnail();
+  });
   $("opt-kind")?.addEventListener("change", () => {
     syncThumbnailDimensionUi("opt", $("opt-kind").value);
     if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
@@ -2377,26 +2558,109 @@ function wireEvents() {
     showToast("Keeping current YouTube thumbnail");
   });
 
-  $("opt-local-video-input")?.addEventListener("change", (e) => {
+  const applyOptimizerAnalysis = async (a) => {
+    state.opt.localAnalysis = a;
+    state.opt.selectedFrameUrl = a.bestFrameDataUrl || "";
+    state.opt.selectedFrameComposition = a.frameComposition || null;
+    renderFramePickerStrip({
+      wrapEl: $("opt-thumb-frame-picker-wrap"),
+      stripEl: $("opt-thumb-frame-strip"),
+      frames: a.sampledFrames || [],
+      selectedUrl: state.opt.selectedFrameUrl,
+    });
+    $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
+    renderThumbnailRecommendations({
+      barEl: $("opt-thumb-rec-bar"),
+      hookInput: $("opt-thumb-hook"),
+      badgeInput: $("opt-thumb-badge"),
+      styleSelect: $("opt-thumb-style"),
+      themeSelect: $("opt-thumb-theme"),
+      title: $("opt-title").value,
+      categoryId: $("opt-category").value,
+      contentKind: $("opt-kind")?.value || "video",
+      hasFrame: Boolean(state.opt.selectedFrameUrl),
+      analysis: a,
+      transcriptText: state.opt.transcriptText,
+      applyDefaults: true,
+    });
+    refreshOptimizerAudit();
+    await generateOptimizerThumbnail();
+  };
+
+  const applyOptimizerSrt = async (a, aiRes) => {
+    state.opt.transcriptText = aiRes.text;
+    $("opt-caption-srt").value = aiRes.srt;
+    $("opt-caption-srt").classList.remove("hidden");
+    $("opt-download-srt-btn")?.classList.remove("hidden");
+    $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
+    renderThumbnailRecommendations({
+      barEl: $("opt-thumb-rec-bar"),
+      hookInput: $("opt-thumb-hook"),
+      badgeInput: $("opt-thumb-badge"),
+      styleSelect: $("opt-thumb-style"),
+      themeSelect: $("opt-thumb-theme"),
+      title: $("opt-title").value,
+      categoryId: $("opt-category").value,
+      contentKind: $("opt-kind")?.value || "video",
+      hasFrame: Boolean(state.opt.selectedFrameUrl),
+      analysis: a,
+      transcriptText: aiRes.text,
+      applyDefaults: true,
+    });
+    refreshOptimizerAudit();
+    await generateOptimizerThumbnail();
+  };
+
+  const runOptimizerScan = async (file, runSrt) => {
+    $("opt-ai-status").textContent = "Scanning frames & voice...";
+    try {
+      const { analysis, aiRes } = await runAutoVideoAndSrtPipeline({
+        blob: file,
+        contentKind: $("opt-kind")?.value || "video",
+        autoSrt: runSrt,
+        onProgress: (m) => { $("opt-ai-status").textContent = m; },
+        onAnalysisDone: (a) => applyOptimizerAnalysis(a),
+        onSrtDone: (a, res) => applyOptimizerSrt(a, res),
+        onSrtFailed: (err) => {
+          $("opt-ai-status").textContent = `Scan done · .srt skipped (${err.message})`;
+        },
+      });
+      if (aiRes) {
+        showToast(`Local .srt captions & AI-styled thumbnail ready (${aiRes.elapsedSec}s)`);
+      } else if (!runSrt) {
+        showToast(`Voice & ${analysis.sampledFrames?.length || 1} screens scanned (${analysis.elapsedSec}s)`);
+      }
+    } catch (err) {
+      $("opt-ai-status").textContent = err.message;
+      showToast(err.message, true);
+    }
+  };
+
+  $("opt-local-video-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     state.opt.localBlob = file || null;
     state.opt.localAnalysis = null;
+    state.opt.selectedFrameUrl = "";
+    state.opt.selectedFrameComposition = null;
     state.opt.transcriptText = "";
     $("opt-analyze-voice-btn")?.classList.toggle("hidden", !file);
     $("opt-transcribe-ai-btn")?.classList.toggle("hidden", !file);
+    $("opt-download-srt-btn")?.classList.add("hidden");
+    $("opt-thumb-frame-picker-wrap")?.classList.add("hidden");
     if (!file) {
       $("opt-ai-estimate").textContent = "";
       return;
     }
     const est = estimateAnalysisDuration({
       fileSizeBytes: file.size,
-      durationSec: state.opt.localAnalysis?.durationSec || 60,
+      durationSec: 60,
       hardwareConcurrency: navigator.hardwareConcurrency || 4,
       deviceMemory: navigator.deviceMemory || 4,
       hasWebGpu: Boolean(navigator.gpu),
     });
     $("opt-ai-estimate").textContent =
       `Estimated time — Fast Voice+Visual: ${est.fastEstimateLabel} · Whisper AI (.srt): ${est.aiEstimateLabel}`;
+    await runOptimizerScan(file, true);
   });
 
   $("opt-suggested-tags")?.addEventListener("click", (e) => {
@@ -2422,34 +2686,7 @@ function wireEvents() {
 
   $("opt-analyze-voice-btn")?.addEventListener("click", async () => {
     if (!state.opt.localBlob) return;
-    $("opt-ai-status").textContent = "Running local analysis...";
-    try {
-      const a = await analyzeVideoLocally(state.opt.localBlob, {
-        onProgress: (m) => { $("opt-ai-status").textContent = m; },
-      });
-      state.opt.localAnalysis = a;
-      $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
-      renderThumbnailRecommendations({
-        barEl: $("opt-thumb-rec-bar"),
-        hookInput: $("opt-thumb-hook"),
-        badgeInput: $("opt-thumb-badge"),
-        styleSelect: $("opt-thumb-style"),
-        themeSelect: $("opt-thumb-theme"),
-        title: $("opt-title").value,
-        categoryId: $("opt-category").value,
-        contentKind: $("opt-kind")?.value || "video",
-        hasFrame: Boolean(a.bestFrameDataUrl),
-        analysis: a,
-        transcriptText: state.opt.transcriptText,
-        applyDefaults: true,
-      });
-      refreshOptimizerAudit();
-      await generateOptimizerThumbnail();
-      showToast(`Local voice & frame scan finished in ${a.elapsedSec}s`);
-    } catch (err) {
-      $("opt-ai-status").textContent = err.message;
-      showToast(err.message, true);
-    }
+    await runOptimizerScan(state.opt.localBlob, false);
   });
 
   $("opt-transcribe-ai-btn")?.addEventListener("click", async () => {
@@ -2457,39 +2694,25 @@ function wireEvents() {
     $("opt-ai-status").textContent = "Preparing audio for Whisper AI...";
     try {
       if (!state.opt.localAnalysis?.pcm16k) {
-        state.opt.localAnalysis = await analyzeVideoLocally(state.opt.localBlob, {
-          onProgress: (m) => { $("opt-ai-status").textContent = m; },
-        });
+        await runOptimizerScan(state.opt.localBlob, true);
+        return;
       }
       const aiRes = await runOnDeviceSpeechAI(state.opt.localAnalysis.pcm16k, {
         durationSec: state.opt.localAnalysis.durationSec || 60,
         onProgress: (m) => { $("opt-ai-status").textContent = m; },
       });
-      state.opt.transcriptText = aiRes.text;
-      $("opt-caption-srt").value = aiRes.srt;
-      $("opt-caption-srt").classList.remove("hidden");
-      $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
-      renderThumbnailRecommendations({
-        barEl: $("opt-thumb-rec-bar"),
-        hookInput: $("opt-thumb-hook"),
-        badgeInput: $("opt-thumb-badge"),
-        styleSelect: $("opt-thumb-style"),
-        themeSelect: $("opt-thumb-theme"),
-        title: $("opt-title").value,
-        categoryId: $("opt-category").value,
-        contentKind: $("opt-kind")?.value || "video",
-        hasFrame: Boolean(state.opt.localAnalysis?.bestFrameDataUrl),
-        analysis: state.opt.localAnalysis,
-        transcriptText: aiRes.text,
-        applyDefaults: true,
-      });
-      refreshOptimizerAudit();
-      await generateOptimizerThumbnail();
+      await applyOptimizerSrt(state.opt.localAnalysis, aiRes);
       showToast(`Generated .srt captions, spoken hook & AI-styled thumbnail in ${aiRes.elapsedSec}s`);
     } catch (err) {
       $("opt-ai-status").textContent = err.message;
       showToast(err.message, true);
     }
+  });
+
+  $("opt-download-srt-btn")?.addEventListener("click", () => {
+    const srt = $("opt-caption-srt")?.value.trim();
+    if (!srt) return showToast("No generated .srt captions yet", true);
+    downloadTextFile("captions.srt", srt, "application/x-subrip;charset=utf-8");
   });
 
   $("opt-auto-meta-btn")?.addEventListener("click", async () => {

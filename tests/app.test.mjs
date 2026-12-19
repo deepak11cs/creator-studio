@@ -320,7 +320,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.23.0");
+  assert.equal(ver.version, "0.24.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -696,4 +696,24 @@ test("fetches channel videos incrementally by pageToken and merges without dupli
   } finally {
     globalThis.fetch = prevFetch;
   }
+});
+
+test("handles 3-way comparisons like WebSockets vs SSE vs Polling cleanly without dangling VS truncation", () => {
+  const title = "WebSockets vs SSE vs Polling: Which One Should You Choose?";
+  const parts = splitTitleForThumbnail(title, "", "video", "27");
+  assert.deepEqual(parts.compareItems, ["WEBSOCKETS", "SSE", "POLLING"]);
+  assert.equal(parts.leftSide, "WEBSOCKETS");
+  assert.equal(parts.middleSide, "SSE");
+  assert.equal(parts.rightSide, "POLLING");
+  assert.equal(parts.headline, "WEBSOCKETS VS SSE VS POLLING");
+  assert.ok(!/\bVS$/i.test(parts.headline));
+
+  const rec = recommendThumbnailConfig({
+    title,
+    categoryId: "27",
+    contentKind: "video",
+  });
+  assert.equal(rec.style, "split-vs");
+  assert.equal(rec.recommendedBadge, "3-WAY COMPARE");
+  assert.equal(rec.recommendedHook, "WEBSOCKETS VS SSE VS POLLING");
 });
