@@ -22,8 +22,10 @@ import {
   aggregateAudienceMetrics,
   buildSevenDayCadence,
   buildTopContentSeries,
+  fetchYouTubeVideosPage,
   filterPostsByAccount,
   formatCompactNumber,
+  mergeVideoItems,
   paginateList,
 } from "../public/metrics.js";
 import {
@@ -318,7 +320,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.22.0");
+  assert.equal(ver.version, "0.23.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -627,4 +629,71 @@ test("detects local CV frame composition & tailors AI thumbnail styling + color 
   assert.equal(aiRec.aiStyling.textSide, "right");
   assert.ok(aiRec.aiStyling.frameBoost.brightness > 1.1);
   assert.ok(aiRec.aiStyling.frameBoost.contrast > 1.2);
+});
+
+test("fetches channel videos incrementally by pageToken and merges without duplicates", async () => {
+  const acc = normalizeAccountInput({
+    handle: "@bigchannel",
+    uploadsPlaylistId: "UU_123",
+    uploadsNextPageToken: "PAGE_2_TOK",
+    uploadsTotalCount: 45,
+  });
+  assert.equal(acc.uploadsPlaylistId, "UU_123");
+  assert.equal(acc.uploadsNextPageToken, "PAGE_2_TOK");
+  assert.equal(acc.uploadsTotalCount, 45);
+
+  const merged = mergeVideoItems(
+    [{ id: "v2", title: "Video 2", publishedAt: "2026-12-02T00:00:00Z", views: 10 }],
+    [
+      { id: "v2", title: "Video 2", publishedAt: "2026-12-02T00:00:00Z", views: 25 },
+      { id: "v1", title: "Video 1", publishedAt: "2026-12-01T00:00:00Z", views: 90 },
+    ]
+  );
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].id, "v2");
+  assert.equal(merged[0].views, 25);
+
+  const prevFetch = globalThis.fetch;
+  const seenUrls = [];
+  globalThis.fetch = async (url) => {
+    seenUrls.push(String(url));
+    if (String(url).includes("playlistItems")) {
+      return new Response(
+        JSON.stringify({
+          nextPageToken: "PAGE_3_TOK",
+          pageInfo: { totalResults: 45 },
+          items: [{ snippet: { resourceId: { videoId: "vid_11" } } }],
+        }),
+        { status: 200 }
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        items: [
+          {
+            id: "vid_11",
+            snippet: { title: "Deep Dive 11", publishedAt: "2026-11-15T10:00:00Z" },
+            statistics: { viewCount: "420", likeCount: "30", commentCount: "4" },
+          },
+        ],
+      }),
+      { status: 200 }
+    );
+  };
+  try {
+    const page = await fetchYouTubeVideosPage({
+      accessToken: "tok",
+      uploadsPlaylistId: "UU_123",
+      pageToken: "PAGE_2_TOK",
+      pageSize: 10,
+    });
+    assert.equal(page.nextPageToken, "PAGE_3_TOK");
+    assert.equal(page.totalResults, 45);
+    assert.equal(page.items.length, 1);
+    assert.equal(page.items[0].id, "vid_11");
+    assert.match(seenUrls[0], /maxResults=10/);
+    assert.match(seenUrls[0], /pageToken=PAGE_2_TOK/);
+  } finally {
+    globalThis.fetch = prevFetch;
+  }
 });

@@ -15,6 +15,7 @@ import {
   fetchYouTubeVideoDetails,
   filterPostsByAccount,
   formatCompactNumber,
+  loadNextYouTubeVideosPage,
   paginateList,
   refreshAllAccountMetrics,
   refreshPublishedPostMetrics,
@@ -44,7 +45,7 @@ import {
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.22.0";
+const APP_VERSION = "0.23.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -728,13 +729,26 @@ async function initAppServices() {
   await renderNonInvasiveAd($("ad-slot-queue"));
 }
 
-function renderPaginationHtml(scope, page, totalPages, totalItems) {
-  if (totalPages <= 1) return "";
+function renderPaginationHtml(
+  scope,
+  page,
+  totalPages,
+  totalItems,
+  { hasMoreRemote = false, totalKnown = 0 } = {}
+) {
+  if (totalPages <= 1 && !hasMoreRemote) return "";
+  const countLabel =
+    totalKnown > totalItems
+      ? `${totalItems} loaded of ${totalKnown}`
+      : `${totalItems} items`;
+  const nextIsRemote = page >= totalPages && hasMoreRemote;
+  const nextNav = nextIsRemote ? `${scope}:load-more:${page + 1}` : `${scope}:${page + 1}`;
+  const nextLabel = nextIsRemote ? `Load Next ${PAGE_SIZE} ▸` : "Next";
   return `
     <div class="pagination-bar" data-page-scope="${scope}">
       <button class="btn btn-secondary btn-xs" data-page-nav="${scope}:${page - 1}" type="button" ${page <= 1 ? "disabled" : ""}>Previous</button>
-      <span class="muted">Page ${page} of ${totalPages} (${totalItems} items)</span>
-      <button class="btn btn-secondary btn-xs" data-page-nav="${scope}:${page + 1}" type="button" ${page >= totalPages ? "disabled" : ""}>Next</button>
+      <span class="muted">Page ${page} of ${totalPages} (${countLabel})</span>
+      <button class="btn btn-secondary btn-xs" data-page-nav="${nextNav}" type="button" ${!nextIsRemote && page >= totalPages ? "disabled" : ""}>${nextLabel}</button>
     </div>
   `;
 }
@@ -1003,6 +1017,16 @@ function renderMetrics() {
   if (!contentRows.length) {
     postRoot.innerHTML = `<div class="panel-card muted">No recent or published videos yet. Tap <strong>Sync Live Metrics</strong> to fetch your latest uploads.</div>`;
   } else {
+    const hasMoreRemote = scopedAccounts.some(
+      (a) =>
+        a.active &&
+        (Boolean(a.uploadsNextPageToken) ||
+          (!a.uploadsPlaylistId && Number(a.mediaCount || 0) > (a.recentItems || []).length))
+    );
+    const totalKnown = Math.max(
+      contentRows.length,
+      scopedAccounts.reduce((s, a) => s + Number(a.uploadsTotalCount || a.mediaCount || 0), 0)
+    );
     const pagedRows = paginateList(contentRows, state.metricsPage, PAGE_SIZE);
     state.metricsPage = pagedRows.page;
     postRoot.innerHTML =
@@ -1024,7 +1048,10 @@ function renderMetrics() {
         `
         )
         .join("") +
-      renderPaginationHtml("metrics", pagedRows.page, pagedRows.totalPages, pagedRows.totalItems);
+      renderPaginationHtml("metrics", pagedRows.page, pagedRows.totalPages, pagedRows.totalItems, {
+        hasMoreRemote,
+        totalKnown,
+      });
   }
 }
 
@@ -1657,16 +1684,40 @@ function wireEvents() {
     renderMetrics();
   });
 
-  document.addEventListener("click", (e) => {
+  document.addEventListener("click", async (e) => {
     const nav = e.target.dataset?.pageNav;
     if (!nav) return;
-    const [scope, pageStr] = nav.split(":");
-    const nextPage = Number(pageStr);
+    const parts = nav.split(":");
+    const scope = parts[0];
     if (scope === "queue") {
-      state.queuePage = nextPage;
+      state.queuePage = Number(parts[1]);
       renderQueue();
+    } else if (scope === "metrics" && parts[1] === "load-more") {
+      const targetPage = Number(parts[2] || state.metricsPage + 1);
+      const btn = e.target;
+      btn.disabled = true;
+      btn.textContent = "Loading...";
+      try {
+        const res = await loadNextYouTubeVideosPage(state.activeAccountId, PAGE_SIZE);
+        await refreshAll();
+        if (res.expiredAccounts?.length && !res.loadedCount) {
+          showToast("Google session expired (1h limit) — tap Reconnect to load more videos", true);
+        } else if (res.errors?.length && !res.loadedCount) {
+          showToast(res.errors[0], true);
+        } else if (res.loadedCount > 0) {
+          state.metricsPage = targetPage;
+          renderMetrics();
+          showToast(`Loaded ${res.loadedCount} more channel video(s)`);
+        } else {
+          renderMetrics();
+          showToast("All channel videos loaded");
+        }
+      } catch (err) {
+        showToast(err.message, true);
+        renderMetrics();
+      }
     } else if (scope === "metrics") {
-      state.metricsPage = nextPage;
+      state.metricsPage = Number(parts[1]);
       renderMetrics();
     }
   });

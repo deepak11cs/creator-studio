@@ -183,26 +183,72 @@ export function buildTopContentSeries(accounts = [], posts = [], accountId = "al
   return items.slice(0, 6);
 }
 
-async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId, fallbackItems = []) {
-  if (!uploadsPlaylistId) return fallbackItems;
+export function mergeVideoItems(existing = [], incoming = []) {
+  const byId = new Map();
+  for (const item of existing || []) {
+    if (item?.id) byId.set(item.id, item);
+  }
+  for (const item of incoming || []) {
+    if (item?.id) {
+      const prev = byId.get(item.id) || {};
+      byId.set(item.id, { ...prev, ...item });
+    }
+  }
+  return [...byId.values()].sort(
+    (a, b) => new Date(b.publishedAt || 0).getTime() - new Date(a.publishedAt || 0).getTime()
+  );
+}
+
+export async function fetchYouTubeVideosPage({
+  accessToken,
+  uploadsPlaylistId,
+  pageToken = "",
+  pageSize = 10,
+}) {
+  if (!uploadsPlaylistId) {
+    return { items: [], nextPageToken: "", totalResults: 0, expired: false };
+  }
+  const params = new URLSearchParams({
+    part: "snippet",
+    maxResults: String(Math.min(50, Math.max(1, Number(pageSize) || 10))),
+    playlistId: uploadsPlaylistId,
+  });
+  if (pageToken) params.set("pageToken", pageToken);
+
   const plRes = await fetch(
-    `https://www.googleapis.com/youtube/v3/playlistItems?part=snippet&maxResults=8&playlistId=${encodeURIComponent(uploadsPlaylistId)}`,
+    `https://www.googleapis.com/youtube/v3/playlistItems?${params.toString()}`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
-  if (!plRes.ok) return fallbackItems;
+  if (plRes.status === 401) {
+    return { items: [], nextPageToken: pageToken, totalResults: 0, expired: true };
+  }
+  if (!plRes.ok) {
+    const errBody = await plRes.json().catch(() => ({}));
+    throw new Error(errBody?.error?.message || `YouTube playlistItems HTTP ${plRes.status}`);
+  }
   const plData = await plRes.json();
+  const nextPageToken = plData.nextPageToken || "";
+  const totalResults = Number(plData.pageInfo?.totalResults || 0);
   const videoIds = (plData.items || [])
     .map((i) => i.snippet?.resourceId?.videoId)
     .filter(Boolean);
-  if (!videoIds.length) return [];
+  if (!videoIds.length) {
+    return { items: [], nextPageToken: "", totalResults, expired: false };
+  }
 
   const vidRes = await fetch(
     `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(videoIds.join(","))}`,
     { headers: { Authorization: `Bearer ${accessToken}` } }
   );
-  if (!vidRes.ok) return fallbackItems;
+  if (vidRes.status === 401) {
+    return { items: [], nextPageToken: pageToken, totalResults, expired: true };
+  }
+  if (!vidRes.ok) {
+    const errBody = await vidRes.json().catch(() => ({}));
+    throw new Error(errBody?.error?.message || `YouTube videos HTTP ${vidRes.status}`);
+  }
   const vidData = await vidRes.json();
-  return (vidData.items || []).map((v) => ({
+  const items = (vidData.items || []).map((v) => ({
     id: v.id,
     title: v.snippet?.title || "YouTube Video",
     publishedAt: v.snippet?.publishedAt || "",
@@ -211,6 +257,7 @@ async function fetchYouTubeRecentItems(accessToken, uploadsPlaylistId, fallbackI
     comments: Number(v.statistics?.commentCount || 0),
     url: `https://youtube.com/watch?v=${v.id}`,
   }));
+  return { items, nextPageToken, totalResults, expired: false };
 }
 
 async function markAccountTokenExpired(acc) {
@@ -222,7 +269,7 @@ async function markAccountTokenExpired(acc) {
   } catch {}
 }
 
-export async function refreshAllAccountMetrics(accountId = "all") {
+export async function refreshAllAccountMetrics(accountId = "all", pageSize = 10) {
   const allAccounts = await store.listAccounts("youtube");
   const accounts =
     accountId && accountId !== "all"
@@ -264,19 +311,34 @@ export async function refreshAllAccountMetrics(accountId = "all") {
         errors.push(`${acc.handle}: channel not found`);
         continue;
       }
-      const uploadsId = item.contentDetails?.relatedPlaylists?.uploads;
-      const recentItems = await fetchYouTubeRecentItems(
-        acc.accessToken,
-        uploadsId,
-        acc.recentItems || []
-      );
+      const uploadsId = item.contentDetails?.relatedPlaylists?.uploads || "";
+      const page = await fetchYouTubeVideosPage({
+        accessToken: acc.accessToken,
+        uploadsPlaylistId: uploadsId,
+        pageSize,
+      });
+      if (page.expired) {
+        await markAccountTokenExpired(acc);
+        expiredAccounts.push({ id: acc.id, handle: acc.handle });
+        errors.push(`${acc.handle}: token expired`);
+        continue;
+      }
+      const samePlaylist = Boolean(uploadsId && acc.uploadsPlaylistId === uploadsId);
+      const mergedItems = samePlaylist ? mergeVideoItems(acc.recentItems || [], page.items) : page.items;
+      const keepCursor = samePlaylist && (acc.recentItems?.length || 0) > pageSize;
+      const nextToken = keepCursor ? acc.uploadsNextPageToken || "" : page.nextPageToken;
+      const videoCount = Number(item.statistics?.videoCount || page.totalResults || mergedItems.length);
+
       const saved = await store.upsertAccount({
         ...acc,
         displayName: item.snippet?.title || acc.displayName,
         followerCount: Number(item.statistics?.subscriberCount || 0),
         totalViews: Number(item.statistics?.viewCount || 0),
-        mediaCount: Number(item.statistics?.videoCount || 0),
-        recentItems,
+        mediaCount: videoCount,
+        recentItems: mergedItems,
+        uploadsPlaylistId: uploadsId,
+        uploadsNextPageToken: nextToken,
+        uploadsTotalCount: page.totalResults || videoCount,
         lastSyncedAt: new Date().toISOString(),
       });
       updated.push(saved);
@@ -286,6 +348,96 @@ export async function refreshAllAccountMetrics(accountId = "all") {
   }
 
   return { updated, errors, expiredAccounts };
+}
+
+export async function loadNextYouTubeVideosPage(accountId = "all", pageSize = 10) {
+  const allAccounts = await store.listAccounts("youtube");
+  const scoped =
+    accountId && accountId !== "all"
+      ? allAccounts.filter((a) => a.id === accountId)
+      : allAccounts;
+  let loadedCount = 0;
+  let hasMore = false;
+  const expiredAccounts = [];
+  const errors = [];
+
+  for (const view of scoped) {
+    if (!view.active) continue;
+    const acc = await store.getAccountWithSecret(view.id);
+    if (!acc) continue;
+    const needsFirstLookup = !acc.uploadsPlaylistId;
+    if (!needsFirstLookup && !acc.uploadsNextPageToken) continue;
+
+    if (isTokenExpired(acc) || !acc.accessToken) {
+      expiredAccounts.push({ id: acc.id, handle: acc.handle });
+      errors.push(`${acc.handle}: token expired`);
+      continue;
+    }
+
+    try {
+      let uploadsId = acc.uploadsPlaylistId || "";
+      let pageToken = acc.uploadsNextPageToken || "";
+      if (!uploadsId) {
+        const chRes = await fetch(
+          `https://www.googleapis.com/youtube/v3/channels?part=contentDetails,statistics&id=${encodeURIComponent(acc.externalId)}`,
+          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+        );
+        if (chRes.status === 401) {
+          await markAccountTokenExpired(acc);
+          expiredAccounts.push({ id: acc.id, handle: acc.handle });
+          errors.push(`${acc.handle}: token expired`);
+          continue;
+        }
+        const chData = await chRes.json().catch(() => ({}));
+        const chItem = chData.items?.[0];
+        uploadsId = chItem?.contentDetails?.relatedPlaylists?.uploads || "";
+      }
+
+      let page = await fetchYouTubeVideosPage({
+        accessToken: acc.accessToken,
+        uploadsPlaylistId: uploadsId,
+        pageToken,
+        pageSize,
+      });
+      if (page.expired) {
+        await markAccountTokenExpired(acc);
+        expiredAccounts.push({ id: acc.id, handle: acc.handle });
+        errors.push(`${acc.handle}: token expired`);
+        continue;
+      }
+
+      const beforeLen = (acc.recentItems || []).length;
+      let mergedItems = mergeVideoItems(acc.recentItems || [], page.items);
+      // If migrating from an older sync without page cursor, advance to the next unseen page
+      if (needsFirstLookup && mergedItems.length - beforeLen < pageSize && page.nextPageToken) {
+        const page2 = await fetchYouTubeVideosPage({
+          accessToken: acc.accessToken,
+          uploadsPlaylistId: uploadsId,
+          pageToken: page.nextPageToken,
+          pageSize,
+        });
+        if (!page2.expired) {
+          mergedItems = mergeVideoItems(mergedItems, page2.items);
+          page = { ...page2, totalResults: page2.totalResults || page.totalResults };
+        }
+      }
+      loadedCount += Math.max(0, mergedItems.length - beforeLen);
+      if (page.nextPageToken) hasMore = true;
+
+      await store.upsertAccount({
+        ...acc,
+        recentItems: mergedItems,
+        uploadsPlaylistId: uploadsId,
+        uploadsNextPageToken: page.nextPageToken,
+        uploadsTotalCount: page.totalResults || acc.uploadsTotalCount || acc.mediaCount || mergedItems.length,
+        lastSyncedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      errors.push(`${acc.handle}: ${err.message}`);
+    }
+  }
+
+  return { loadedCount, hasMore, expiredAccounts, errors };
 }
 
 export async function refreshPublishedPostMetrics(accountId = "all") {
