@@ -66,10 +66,35 @@ function dataUrlToBlob(dataUrl) {
   return { blob: new Blob([bytes], { type: mime }), mime };
 }
 
-async function uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken) {
+async function waitForVideoProcessing(videoId, accessToken, maxAttempts = 5) {
+  for (let i = 0; i < maxAttempts; i++) {
+    try {
+      const res = await fetch(
+        `https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=${encodeURIComponent(videoId)}`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const status = data.items?.[0]?.processingDetails?.processingStatus;
+        if (status === "succeeded" || status === "failed" || status === "terminated") {
+          return status;
+        }
+      }
+    } catch {}
+    if (i < maxAttempts - 1) {
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  return "timeout";
+}
+
+async function uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken, { waitForProcessing = false } = {}) {
   const parsed = dataUrlToBlob(thumbnailDataUrl);
   if (!parsed) return { ok: false, warning: "" };
   try {
+    if (waitForProcessing) {
+      await waitForVideoProcessing(videoId, accessToken, 5);
+    }
     const res = await fetch(
       `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`,
       {
@@ -185,10 +210,13 @@ async function postUploadAssets({
   playlistIds = [],
   captionSrt = "",
   accessToken,
+  waitForProcessing = false,
 }) {
   const warnings = [];
   if (thumbnailDataUrl) {
-    const thumbRes = await uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken);
+    const thumbRes = await uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken, {
+      waitForProcessing,
+    });
     if (!thumbRes.ok && thumbRes.warning) warnings.push(thumbRes.warning);
   }
   for (const pid of [...new Set((playlistIds || []).filter(Boolean))]) {
@@ -262,6 +290,7 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
     playlistIds: targetPlaylistId ? [targetPlaylistId] : [],
     captionSrt: post.captionSrt || "",
     accessToken: account.accessToken,
+    waitForProcessing: true,
   });
 
   return {

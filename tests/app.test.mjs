@@ -42,7 +42,9 @@ import {
   extractThumbnailPunchline,
   generateOptimalMetadata,
   getNichePreset,
+  getThumbnailDimensions,
   optimizeTitleHook,
+  recommendThumbnailConfig,
   splitTitleForThumbnail,
 } from "../public/reach.js";
 import {
@@ -314,7 +316,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.18.0");
+  assert.equal(ver.version, "0.19.0");
   assert.match(html, /video-optimizer-dialog/);
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -519,4 +521,38 @@ test("audits live uploaded videos, attaches multiple member playlists, and sugge
   const multiDesc = appendPlaylistsToDescription("Hello", memberPlaylists);
   assert.match(multiDesc, /PL_SERIES/);
   assert.match(multiDesc, /PL_MOD2/);
+});
+
+test("uses 1080x1920 vertical dimensions for Shorts, 1280x720 for Videos, and smart-picks CTR styles", () => {
+  const shortDims = getThumbnailDimensions("short");
+  assert.equal(shortDims.width, 1080);
+  assert.equal(shortDims.height, 1920);
+
+  const videoDims = getThumbnailDimensions("video");
+  assert.equal(videoDims.width, 1280);
+  assert.equal(videoDims.height, 720);
+
+  const vsRec = recommendThumbnailConfig({
+    title: "API Gateway vs Load Balancer",
+    categoryId: "27",
+    contentKind: "short",
+  });
+  assert.equal(vsRec.style, "split-vs");
+  assert.equal(vsRec.dimensions.width, 1080);
+
+  const statRec = recommendThumbnailConfig({
+    title: "Why JSON Burns 99% CPU & Crashes",
+    categoryId: "28",
+    contentKind: "video",
+  });
+  assert.equal(statRec.style, "big-stat");
+  assert.equal(statRec.theme, "crimson");
+
+  const frameRec = recommendThumbnailConfig({
+    title: "Insane Boss Fight Moment",
+    categoryId: "20",
+    contentKind: "short",
+    hasFrame: true,
+  });
+  assert.equal(frameRec.style, "video-frame");
 });

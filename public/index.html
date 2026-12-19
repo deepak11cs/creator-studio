@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.18.0",
+          "softwareVersion": "0.19.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -285,7 +285,10 @@
           </div>
 
           <div class="field full">
-            <label>Custom 1280×720 CTR Thumbnail Studio (Niche-Researched)</label>
+            <div class="targets-header">
+              <label id="thumb-studio-label">Custom 1280×720 CTR Thumbnail Studio (Niche-Researched)</label>
+              <button id="smart-thumb-style-btn" class="btn btn-secondary btn-xs" type="button">Smart Auto-Style</button>
+            </div>
             <div class="media-box">
               <small id="niche-ctr-tip" class="muted"></small>
               <div class="form-grid compact" style="gap:8px">
@@ -330,14 +333,14 @@
               <input id="post-thumbnail-data" type="hidden" />
               <div id="thumb-previews-wrap" class="thumb-previews-row hidden">
                 <div>
-                  <img id="thumb-preview" class="thumb-preview" alt="Custom 1280x720 thumbnail preview" />
+                  <img id="thumb-preview" class="thumb-preview" alt="Custom thumbnail preview" />
                 </div>
                 <div class="thumb-squint-wrap">
-                  <span class="muted" style="font-size:0.74rem">Mobile Feed Squint Test (160×90)</span>
+                  <span id="thumb-squint-label" class="muted" style="font-size:0.74rem">Mobile Feed Squint Test (160×90)</span>
                   <img id="thumb-squint-preview" class="thumb-squint" alt="Mobile feed squint test preview" />
                 </div>
               </div>
-              <small class="muted">Bottom-right corner stays clear of YouTube's duration timestamp. Auto-generated if blank.</small>
+              <small id="thumb-safe-hint" class="muted">Shorts use 1080×1920 (9:16); Videos use 1280×720 (16:9). Overlay-safe zones enforced.</small>
             </div>
           </div>
 
@@ -508,7 +511,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.18.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.19.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>
@@ -644,7 +647,13 @@
       </div>
 
       <div class="media-box">
-        <label>Update Custom 1280×720 Thumbnail (Optional — CTR Thumbnail Creator)</label>
+        <div class="targets-header">
+          <label id="opt-thumb-studio-label">Update Custom CTR Thumbnail (1280×720 Video or 1080×1920 Short)</label>
+          <select id="opt-kind" style="max-width:170px" aria-label="Thumbnail format">
+            <option value="video">16:9 Video (1280×720)</option>
+            <option value="short">9:16 Short (1080×1920)</option>
+          </select>
+        </div>
         <div class="form-grid" style="gap:8px">
           <div class="field">
             <label for="opt-thumb-style">Style</label>
@@ -677,7 +686,7 @@
           </div>
         </div>
         <div class="media-upload-row" style="margin-top:4px">
-          <button id="opt-gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate New 1280×720 Thumbnail</button>
+          <button id="opt-gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate New Thumbnail</button>
           <label class="btn btn-secondary btn-xs" style="cursor:pointer">
             Upload Custom Image
             <input id="opt-thumb-file-input" type="file" accept="image/*" class="hidden" />
@@ -686,9 +695,9 @@
         </div>
         <input id="opt-thumbnail-data" type="hidden" />
         <div id="opt-thumb-previews" class="thumb-previews-row hidden">
-          <img id="opt-thumb-preview" class="thumb-preview" alt="Updated thumbnail 1280x720 preview" />
+          <img id="opt-thumb-preview" class="thumb-preview" alt="Updated thumbnail preview" />
           <div class="thumb-squint-wrap">
-            <span class="muted" style="font-size:0.74rem">Mobile Squint (160×90)</span>
+            <span id="opt-thumb-squint-label" class="muted" style="font-size:0.74rem">Mobile Squint (160×90)</span>
             <img id="opt-thumb-squint" class="thumb-squint" alt="Mobile squint preview" />
           </div>
         </div>

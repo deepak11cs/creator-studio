@@ -269,31 +269,73 @@ function wrapLines(ctx, text, maxWidth, maxLines = 3) {
   return lines;
 }
 
-function drawNicheArt(ctx, motif, palette) {
-  // Strictly stay above bottom-right safety zone (x >= 960, y >= 570 reserved for YouTube duration badge)
+export function getThumbnailDimensions(contentKind = "video") {
+  if (contentKind === "short") {
+    return { width: 1080, height: 1920, aspect: "9 / 16", label: "1080×1920 (9:16 Short)" };
+  }
+  return { width: 1280, height: 720, aspect: "16 / 9", label: "1280×720 (16:9 Video)" };
+}
+
+const POWER_WORD_RE = /^(?:\d+(?:\.\d+)?(?:%|ms|x|k|m|s)?|vs|fail|fails|broken|crash|never|stop|secret|why|fast|10x|zero|top|best|free|new|pro|truth|fix|fixed|alert)$/i;
+
+export function recommendThumbnailConfig({
+  title = "",
+  categoryId = "27",
+  contentKind = "video",
+  hasFrame = false,
+} = {}) {
+  const preset = getNichePreset(categoryId);
+  const clean = String(title || "").trim();
+  let style = preset.recommendedStyle;
+  let theme = preset.recommendedTheme;
+
+  if (/\b(?:vs\.?|versus)\b/i.test(clean)) {
+    style = "split-vs";
+  } else if (/\b\d+(?:\.\d+)?(?:%|ms|x|k|m|s)\b/i.test(clean) && !/\b(?:EP|Part)\s*\d+\b/i.test(clean.replace(/\d+(?:\.\d+)?(?:%|ms|x|k|m|s)/gi, ""))) {
+    style = "big-stat";
+  } else if (hasFrame && ["20", "24", "22", "1"].includes(String(categoryId))) {
+    style = "video-frame";
+  }
+
+  if (/\b(?:fail(?:s|ed|ing)?|crash(?:es|ed|ing)?|burns|dead|mistake(?:s)?|stop|broken|danger|warning)\b/i.test(clean)) {
+    theme = "crimson";
+  } else if (/\b(?:fix|fixed|fast|speed|scale|wins|best|steps)\b/i.test(clean) && String(categoryId) === "26") {
+    theme = "emerald";
+  }
+
+  return {
+    style,
+    theme,
+    dimensions: getThumbnailDimensions(contentKind),
+  };
+}
+
+function drawNicheArt(ctx, motif, palette, cx, cy, scale = 1) {
   ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
   if (motif === "nodes" || motif === "circuit") {
     const nodes = [
-      [920, 170],
-      [1130, 130],
-      [1035, 315],
-      [900, 455],
-      [1145, 445],
+      [-115, -145],
+      [95, -185],
+      [0, 0],
+      [-135, 140],
+      [110, 130],
     ];
     ctx.strokeStyle = `${palette.accent}99`;
     ctx.lineWidth = 5;
-    for (const [ax, ay] of [[920, 170], [1130, 130], [900, 455], [1145, 445]]) {
+    for (const [ax, ay] of [[-115, -145], [95, -185], [-135, 140], [110, 130]]) {
       ctx.beginPath();
-      ctx.moveTo(1035, 315);
+      ctx.moveTo(0, 0);
       ctx.lineTo(ax, ay);
       ctx.stroke();
     }
     for (const [nx, ny] of nodes) {
       ctx.fillStyle = "#0b0e14";
-      ctx.strokeStyle = nx === 1035 ? palette.accent2 : palette.accent;
+      ctx.strokeStyle = nx === 0 ? palette.accent2 : palette.accent;
       ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.arc(nx, ny, nx === 1035 ? 46 : 26, 0, Math.PI * 2);
+      ctx.arc(nx, ny, nx === 0 ? 48 : 28, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     }
@@ -302,7 +344,7 @@ function drawNicheArt(ctx, motif, palette) {
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.arc(1035, 310, 130, 0, Math.PI * 2);
+    ctx.arc(0, 0, 130, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.strokeStyle = palette.accent2;
@@ -310,15 +352,15 @@ function drawNicheArt(ctx, motif, palette) {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     ctx.beginPath();
-    ctx.moveTo(975, 315);
-    ctx.lineTo(1020, 360);
-    ctx.lineTo(1100, 260);
+    ctx.moveTo(-60, 5);
+    ctx.lineTo(-15, 50);
+    ctx.lineTo(65, -50);
     ctx.stroke();
   } else if (motif === "waves") {
     for (let i = 0; i < 8; i++) {
       const h = [90, 180, 260, 150, 290, 210, 130, 170][i];
-      const bx = 860 + i * 44;
-      const by = 320 - h / 2;
+      const bx = -165 + i * 44;
+      const by = -h / 2;
       ctx.fillStyle = i % 2 === 0 ? palette.accent : palette.accent2;
       ctx.beginPath();
       ctx.roundRect(bx, by, 24, h, 12);
@@ -328,23 +370,23 @@ function drawNicheArt(ctx, motif, palette) {
     ctx.strokeStyle = palette.accent2;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.arc(1035, 310, 120, 0, Math.PI * 2);
+    ctx.arc(0, 0, 120, 0, Math.PI * 2);
     ctx.stroke();
     ctx.strokeStyle = palette.accent;
     ctx.beginPath();
-    ctx.arc(1035, 310, 70, 0, Math.PI * 2);
+    ctx.arc(0, 0, 70, 0, Math.PI * 2);
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(895, 310);
-    ctx.lineTo(1175, 310);
-    ctx.moveTo(1035, 170);
-    ctx.lineTo(1035, 450);
+    ctx.moveTo(-140, 0);
+    ctx.lineTo(140, 0);
+    ctx.moveTo(0, -140);
+    ctx.lineTo(0, 140);
     ctx.stroke();
   } else {
     ctx.strokeStyle = `${palette.accent2}88`;
     ctx.lineWidth = 6;
     ctx.beginPath();
-    ctx.roundRect(880, 150, 300, 320, 24);
+    ctx.roundRect(-150, -160, 300, 320, 24);
     ctx.stroke();
     ctx.fillStyle = `${palette.accent}33`;
     ctx.fill();
@@ -352,35 +394,75 @@ function drawNicheArt(ctx, motif, palette) {
   ctx.restore();
 }
 
-function drawPillBadge(ctx, text, x, y, palette) {
+function drawPillBadge(ctx, text, x, y, palette, scale = 1, centered = false) {
   ctx.save();
-  ctx.font = "900 32px Impact, 'Arial Black', system-ui, sans-serif";
-  const pillW = Math.min(440, ctx.measureText(text).width + 52);
+  const fs = Math.round(32 * scale);
+  ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+  const padX = Math.round(26 * scale);
+  const h = Math.round(58 * scale);
+  const pillW = Math.min(Math.round(520 * scale), ctx.measureText(text).width + padX * 2);
+  const rx = centered ? x - pillW / 2 : x;
   ctx.fillStyle = palette.pillBg;
   ctx.beginPath();
-  ctx.roundRect(x, y, pillW, 58, 12);
+  ctx.roundRect(rx, y, pillW, h, Math.round(12 * scale));
   ctx.fill();
   ctx.fillStyle = palette.pillText;
   ctx.textBaseline = "middle";
-  ctx.fillText(text, x + 26, y + 30);
+  ctx.fillText(text, rx + padX, y + h / 2 + 1);
   ctx.restore();
 }
 
-function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor) {
+function drawOutlinedHeadline(ctx, lines, x, startY, fontSize, accentColor, { centered = false } = {}) {
   ctx.save();
   ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
   ctx.textBaseline = "top";
-  const lh = fontSize * 1.12;
+  const lh = fontSize * 1.14;
   let y = startY;
+  const anyPowerWord = lines.some((ln) =>
+    ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, "")))
+  );
+
   for (let i = 0; i < lines.length; i++) {
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = "rgba(0,0,0,0.9)";
-    ctx.strokeText(lines[i], x, y);
-    ctx.fillStyle = i === lines.length - 1 ? accentColor : "#ffffff";
-    ctx.fillText(lines[i], x, y);
+    const words = lines[i].split(/\s+/).filter(Boolean);
+    const totalW = ctx.measureText(lines[i]).width;
+    let curX = centered ? x - totalW / 2 : x;
+    const spaceW = ctx.measureText(" ").width;
+
+    for (const w of words) {
+      const bare = w.replace(/[^a-z0-9%]/gi, "");
+      const highlight = anyPowerWord
+        ? POWER_WORD_RE.test(bare)
+        : i === lines.length - 1;
+      ctx.lineWidth = Math.max(8, Math.round(fontSize * 0.13));
+      ctx.strokeStyle = "rgba(0,0,0,0.92)";
+      ctx.shadowColor = "rgba(0,0,0,0.75)";
+      ctx.shadowBlur = 12;
+      ctx.strokeText(w, curX, y);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = highlight ? accentColor : "#ffffff";
+      ctx.fillText(w, curX, y);
+      curX += ctx.measureText(w).width + spaceW;
+    }
     y += lh;
   }
   ctx.restore();
+}
+
+function drawGridBackground(ctx, w, h, step = 64) {
+  ctx.strokeStyle = "rgba(255,255,255,0.05)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= w; x += step) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+  for (let y = 0; y <= h; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
 }
 
 export async function generateCustomThumbnailDataUrl({
@@ -394,9 +476,11 @@ export async function generateCustomThumbnailDataUrl({
   frameDataUrl = "",
 } = {}) {
   if (typeof document === "undefined") return "";
+  const dims = getThumbnailDimensions(contentKind);
+  const isShort = contentKind === "short";
   const canvas = document.createElement("canvas");
-  canvas.width = 1280;
-  canvas.height = 720;
+  canvas.width = dims.width;
+  canvas.height = dims.height;
   const ctx = canvas.getContext("2d");
   if (!ctx) return "";
 
@@ -405,150 +489,290 @@ export async function generateCustomThumbnailDataUrl({
   const parts = splitTitleForThumbnail(hookText || title, badge, contentKind, categoryId);
   const displayHeadline = (hookText ? String(hookText).toUpperCase().trim() : parts.headline) || parts.headline;
 
-  // Base background
-  const grad = ctx.createLinearGradient(0, 0, 1280, 720);
+  // Base gradient fill
+  const grad = ctx.createLinearGradient(0, 0, dims.width, dims.height);
   grad.addColorStop(0, palette.bgStart);
   grad.addColorStop(1, palette.bgEnd);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1280, 720);
+  ctx.fillRect(0, 0, dims.width, dims.height);
 
   if (style === "video-frame" && frameDataUrl) {
     await new Promise((resolve) => {
       const img = new Image();
       img.onload = () => {
-        const scale = Math.max(1280 / img.width, 720 / img.height);
+        const scale = Math.max(dims.width / img.width, dims.height / img.height);
         const w = img.width * scale;
         const h = img.height * scale;
-        ctx.drawImage(img, (1280 - w) / 2, (720 - h) / 2, w, h);
+        ctx.drawImage(img, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
         resolve();
       };
       img.onerror = resolve;
       img.src = frameDataUrl;
     });
-    const scrim = ctx.createLinearGradient(0, 0, 1020, 0);
-    scrim.addColorStop(0, "rgba(9, 13, 22, 0.92)");
-    scrim.addColorStop(0.6, "rgba(9, 13, 22, 0.72)");
-    scrim.addColorStop(1, "rgba(9, 13, 22, 0.12)");
-    ctx.fillStyle = scrim;
-    ctx.fillRect(0, 0, 1280, 720);
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(0, 0, 16, 720);
-    drawPillBadge(ctx, parts.badge, 68, 74, palette);
-    const fontSize = displayHeadline.length > 28 ? 82 : 94;
-    ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
-    const lines = wrapLines(ctx, displayHeadline, 760, 3);
-    drawOutlinedHeadline(ctx, lines, 68, 175, fontSize, palette.accent2);
-  } else if (style === "split-vs") {
-    ctx.fillStyle = palette.leftBg;
-    ctx.fillRect(0, 0, 640, 720);
-    ctx.fillStyle = palette.rightBg;
-    ctx.beginPath();
-    ctx.moveTo(680, 0);
-    ctx.lineTo(1280, 0);
-    ctx.lineTo(1280, 720);
-    ctx.lineTo(590, 720);
-    ctx.closePath();
-    ctx.fill();
-
-    // Diagonal lightning divider
-    ctx.strokeStyle = palette.accent2;
-    ctx.lineWidth = 10;
-    ctx.beginPath();
-    ctx.moveTo(680, 0);
-    ctx.lineTo(590, 720);
-    ctx.stroke();
-
-    // Center VS circle
-    ctx.fillStyle = "#090d16";
-    ctx.strokeStyle = palette.accent2;
-    ctx.lineWidth = 8;
-    ctx.beginPath();
-    ctx.arc(635, 360, 64, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = palette.accent2;
-    ctx.font = "900 48px Impact, 'Arial Black', system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("VS", 635, 362);
-    ctx.textAlign = "left";
-
-    drawPillBadge(ctx, parts.badge, 56, 62, palette);
-    ctx.font = "900 72px Impact, 'Arial Black', system-ui, sans-serif";
-    const leftLines = wrapLines(ctx, parts.leftSide, 500, 3);
-    drawOutlinedHeadline(ctx, leftLines, 56, 210, 72, "#ffffff");
-
-    ctx.font = "900 72px Impact, 'Arial Black', system-ui, sans-serif";
-    const rightLines = wrapLines(ctx, parts.rightSide, 480, 3);
-    drawOutlinedHeadline(ctx, rightLines, 745, 210, 72, palette.accent2);
-  } else if (style === "big-stat") {
-    const glow = ctx.createRadialGradient(340, 360, 40, 340, 360, 460);
-    glow.addColorStop(0, `${palette.accent}55`);
-    glow.addColorStop(1, "transparent");
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, 1280, 720);
-    drawPillBadge(ctx, parts.badge, 72, 68, palette);
-
-    ctx.font = "900 170px Impact, 'Arial Black', system-ui, sans-serif";
-    ctx.textBaseline = "top";
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = "#000000";
-    ctx.strokeText(parts.bigStat, 72, 150);
-    ctx.fillStyle = palette.accent2;
-    ctx.fillText(parts.bigStat, 72, 150);
-
-    ctx.font = "900 78px Impact, 'Arial Black', system-ui, sans-serif";
-    const lines = wrapLines(ctx, displayHeadline, 800, 2);
-    drawOutlinedHeadline(ctx, lines, 72, 360, 78, "#ffffff");
-    drawNicheArt(ctx, preset.visualMotif, palette);
-  } else if (style === "minimal-pro") {
-    ctx.fillStyle = "rgba(255,255,255,0.04)";
-    ctx.strokeStyle = "rgba(255,255,255,0.14)";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(56, 56, 1168, 520, 28);
-    ctx.fill();
-    ctx.stroke();
-
-    drawPillBadge(ctx, parts.badge, 102, 102, palette);
-    const fontSize = displayHeadline.length > 26 ? 78 : 92;
-    ctx.font = `900 ${fontSize}px system-ui, -apple-system, sans-serif`;
-    const lines = wrapLines(ctx, displayHeadline, 980, 3);
-    drawOutlinedHeadline(ctx, lines, 102, 200, fontSize, palette.accent2);
-
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(102, 520, 240, 10);
-  } else {
-    // proof-card (default high-CTR graphic + niche diagram)
-    ctx.strokeStyle = "rgba(255,255,255,0.05)";
-    ctx.lineWidth = 1;
-    for (let x = 0; x <= 1280; x += 64) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, 720);
-      ctx.stroke();
+    if (isShort) {
+      const scrim = ctx.createLinearGradient(0, 180, 0, 1520);
+      scrim.addColorStop(0, "rgba(9, 13, 22, 0.85)");
+      scrim.addColorStop(0.55, "rgba(9, 13, 22, 0.45)");
+      scrim.addColorStop(1, "rgba(9, 13, 22, 0.92)");
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, dims.width, dims.height);
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(0, 0, dims.width, 18);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 270, palette, 1.35, true);
+      const fs = displayHeadline.length > 26 ? 98 : 114;
+      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const lines = wrapLines(ctx, displayHeadline, 880, 3);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 410, fs, palette.accent2, { centered: true });
+    } else {
+      const scrim = ctx.createLinearGradient(0, 0, 1020, 0);
+      scrim.addColorStop(0, "rgba(9, 13, 22, 0.92)");
+      scrim.addColorStop(0.6, "rgba(9, 13, 22, 0.72)");
+      scrim.addColorStop(1, "rgba(9, 13, 22, 0.12)");
+      ctx.fillStyle = scrim;
+      ctx.fillRect(0, 0, dims.width, dims.height);
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(0, 0, 16, dims.height);
+      drawPillBadge(ctx, parts.badge, 68, 74, palette);
+      const fs = displayHeadline.length > 28 ? 82 : 94;
+      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const lines = wrapLines(ctx, displayHeadline, 760, 3);
+      drawOutlinedHeadline(ctx, lines, 68, 175, fs, palette.accent2);
     }
-    const glow = ctx.createRadialGradient(1040, 310, 20, 1040, 310, 360);
-    glow.addColorStop(0, `${palette.accent}55`);
-    glow.addColorStop(1, "transparent");
-    ctx.fillStyle = glow;
-    ctx.fillRect(580, 0, 700, 720);
+  } else if (style === "split-vs") {
+    if (isShort) {
+      // Top vs Bottom diagonal split (clean for 9:16 mobile vertical)
+      ctx.fillStyle = palette.leftBg;
+      ctx.fillRect(0, 0, dims.width, 980);
+      ctx.fillStyle = palette.rightBg;
+      ctx.beginPath();
+      ctx.moveTo(0, 1020);
+      ctx.lineTo(dims.width, 860);
+      ctx.lineTo(dims.width, dims.height);
+      ctx.lineTo(0, dims.height);
+      ctx.closePath();
+      ctx.fill();
 
-    drawNicheArt(ctx, preset.visualMotif, palette);
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(0, 0, 16, 720);
-    drawPillBadge(ctx, parts.badge, 72, 72, palette);
+      ctx.strokeStyle = palette.accent2;
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.moveTo(0, 1020);
+      ctx.lineTo(dims.width, 860);
+      ctx.stroke();
 
-    const fontSize = displayHeadline.length > 28 ? 80 : 92;
-    ctx.font = `900 ${fontSize}px Impact, 'Arial Black', system-ui, sans-serif`;
-    const lines = wrapLines(ctx, displayHeadline, 740, 3);
-    drawOutlinedHeadline(ctx, lines, 72, 178, fontSize, palette.accent2);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 260, palette, 1.3, true);
+      ctx.font = "900 104px Impact, 'Arial Black', system-ui, sans-serif";
+      const topLines = wrapLines(ctx, parts.leftSide, 860, 2);
+      drawOutlinedHeadline(ctx, topLines, dims.width / 2, 420, 104, "#ffffff", { centered: true });
 
-    ctx.fillStyle = palette.accent;
-    ctx.fillRect(72, 580, 210, 10);
+      ctx.fillStyle = "#090d16";
+      ctx.strokeStyle = palette.accent2;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.arc(dims.width / 2, 940, 86, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = palette.accent2;
+      ctx.font = "900 66px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("VS", dims.width / 2, 944);
+      ctx.textAlign = "left";
+
+      ctx.font = "900 104px Impact, 'Arial Black', system-ui, sans-serif";
+      const botLines = wrapLines(ctx, parts.rightSide, 860, 2);
+      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1090, 104, palette.accent2, { centered: true });
+    } else {
+      ctx.fillStyle = palette.leftBg;
+      ctx.fillRect(0, 0, 640, 720);
+      ctx.fillStyle = palette.rightBg;
+      ctx.beginPath();
+      ctx.moveTo(680, 0);
+      ctx.lineTo(1280, 0);
+      ctx.lineTo(1280, 720);
+      ctx.lineTo(590, 720);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = palette.accent2;
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      ctx.moveTo(680, 0);
+      ctx.lineTo(590, 720);
+      ctx.stroke();
+
+      ctx.fillStyle = "#090d16";
+      ctx.strokeStyle = palette.accent2;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.arc(635, 360, 64, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = palette.accent2;
+      ctx.font = "900 48px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("VS", 635, 362);
+      ctx.textAlign = "left";
+
+      drawPillBadge(ctx, parts.badge, 56, 62, palette);
+      ctx.font = "900 72px Impact, 'Arial Black', system-ui, sans-serif";
+      const leftLines = wrapLines(ctx, parts.leftSide, 500, 3);
+      drawOutlinedHeadline(ctx, leftLines, 56, 210, 72, "#ffffff");
+
+      ctx.font = "900 72px Impact, 'Arial Black', system-ui, sans-serif";
+      const rightLines = wrapLines(ctx, parts.rightSide, 480, 3);
+      drawOutlinedHeadline(ctx, rightLines, 745, 210, 72, palette.accent2);
+    }
+  } else if (style === "big-stat") {
+    if (isShort) {
+      drawGridBackground(ctx, dims.width, dims.height, 72);
+      const glow = ctx.createRadialGradient(540, 560, 40, 540, 560, 480);
+      glow.addColorStop(0, `${palette.accent}66`);
+      glow.addColorStop(1, "transparent");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, dims.width, dims.height);
+
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 260, palette, 1.35, true);
+      ctx.font = "900 230px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.lineWidth = 18;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(parts.bigStat, dims.width / 2, 390);
+      ctx.fillStyle = palette.accent2;
+      ctx.fillText(parts.bigStat, dims.width / 2, 390);
+      ctx.textAlign = "left";
+
+      ctx.font = "900 96px Impact, 'Arial Black', system-ui, sans-serif";
+      const lines = wrapLines(ctx, displayHeadline, 880, 3);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 690, 96, palette.accent2, { centered: true });
+      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1260, 1.25);
+    } else {
+      const glow = ctx.createRadialGradient(340, 360, 40, 340, 360, 460);
+      glow.addColorStop(0, `${palette.accent}55`);
+      glow.addColorStop(1, "transparent");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, 1280, 720);
+      drawPillBadge(ctx, parts.badge, 72, 68, palette);
+
+      ctx.font = "900 170px Impact, 'Arial Black', system-ui, sans-serif";
+      ctx.textBaseline = "top";
+      ctx.lineWidth = 14;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(parts.bigStat, 72, 150);
+      ctx.fillStyle = palette.accent2;
+      ctx.fillText(parts.bigStat, 72, 150);
+
+      ctx.font = "900 78px Impact, 'Arial Black', system-ui, sans-serif";
+      const lines = wrapLines(ctx, displayHeadline, 800, 2);
+      drawOutlinedHeadline(ctx, lines, 72, 360, 78, palette.accent2);
+      drawNicheArt(ctx, preset.visualMotif, palette, 1035, 310, 1);
+    }
+  } else if (style === "minimal-pro") {
+    if (isShort) {
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.strokeStyle = "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(72, 260, 936, 1140, 36);
+      ctx.fill();
+      ctx.stroke();
+
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 340, palette, 1.35, true);
+      const fs = displayHeadline.length > 26 ? 98 : 114;
+      ctx.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
+      const lines = wrapLines(ctx, displayHeadline, 820, 4);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 510, fs, palette.accent2, { centered: true });
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(dims.width / 2 - 160, 1260, 320, 14);
+    } else {
+      ctx.fillStyle = "rgba(255,255,255,0.04)";
+      ctx.strokeStyle = "rgba(255,255,255,0.14)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.roundRect(56, 56, 1168, 520, 28);
+      ctx.fill();
+      ctx.stroke();
+
+      drawPillBadge(ctx, parts.badge, 102, 102, palette);
+      const fs = displayHeadline.length > 26 ? 78 : 92;
+      ctx.font = `900 ${fs}px system-ui, -apple-system, sans-serif`;
+      const lines = wrapLines(ctx, displayHeadline, 980, 3);
+      drawOutlinedHeadline(ctx, lines, 102, 200, fs, palette.accent2);
+
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(102, 520, 240, 10);
+    }
+  } else {
+    // proof-card (niche-tailored diagram + focal-word highlighted typography)
+    drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
+    if (isShort) {
+      const glow = ctx.createRadialGradient(540, 1160, 30, 540, 1160, 420);
+      glow.addColorStop(0, `${palette.accent}55`);
+      glow.addColorStop(1, "transparent");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 740, dims.width, 820);
+
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(0, 0, dims.width, 18);
+      drawPillBadge(ctx, parts.badge, dims.width / 2, 270, palette, 1.35, true);
+
+      const fs = displayHeadline.length > 26 ? 98 : 114;
+      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const lines = wrapLines(ctx, displayHeadline, 880, 3);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, 405, fs, palette.accent2, { centered: true });
+
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(dims.width / 2 - 140, 860, 280, 12);
+      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, 1180, 1.35);
+    } else {
+      const glow = ctx.createRadialGradient(1040, 310, 20, 1040, 310, 360);
+      glow.addColorStop(0, `${palette.accent}55`);
+      glow.addColorStop(1, "transparent");
+      ctx.fillStyle = glow;
+      ctx.fillRect(580, 0, 700, 720);
+
+      drawNicheArt(ctx, preset.visualMotif, palette, 1035, 310, 1);
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(0, 0, 16, 720);
+      drawPillBadge(ctx, parts.badge, 72, 72, palette);
+
+      const fs = displayHeadline.length > 28 ? 80 : 92;
+      ctx.font = `900 ${fs}px Impact, 'Arial Black', system-ui, sans-serif`;
+      const lines = wrapLines(ctx, displayHeadline, 740, 3);
+      drawOutlinedHeadline(ctx, lines, 72, 178, fs, palette.accent2);
+
+      ctx.fillStyle = palette.accent;
+      ctx.fillRect(72, 580, 210, 10);
+    }
   }
 
   return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+export function resizeImageFileToCanvasDataUrl(file, contentKind = "video") {
+  const { width: targetW, height: targetH } = getThumbnailDimensions(contentKind);
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        const scale = Math.max(targetW / img.width, targetH / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (targetW - w) / 2, (targetH - h) / 2, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.9));
+      };
+      img.onerror = () => reject(new Error("Could not decode selected image"));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error("Failed to read image file"));
+    reader.readAsDataURL(file);
+  });
 }
 
 export function extractSearchTags(title, existingTags = [], contentKind = "video", categoryId = "27", transcriptText = "") {
@@ -708,7 +932,7 @@ export function evaluateReachScore({
         !/^(?:EP|Episode)\s*[-#:]?\s*\d+/i.test(cleanTitle),
     },
     {
-      label: "Custom 1280x720 thumbnail ready (3-5 word CTR hook)",
+      label: "Custom high-CTR thumbnail ready (1280x720 or 1080x1920 Short)",
       ok: Boolean(thumbnailDataUrl),
     },
     {
@@ -754,8 +978,8 @@ export function buildPreUploadActionPlan({
     `Set YouTube category to ${categoryId} (${preset.name}) instead of People & Blogs.`,
     "Publish with optimized hook-first title & search tags (<=420 chars).",
     thumbnailDataUrl
-      ? "Upload custom 1280x720 CTR thumbnail right after video processing."
-      : "Auto-generate a niche 1280x720 thumbnail before upload if none selected.",
+      ? `Upload custom ${contentKind === "short" ? "1080x1920 Short" : "1280x720"} CTR thumbnail after processing finishes.`
+      : `Auto-generate a niche ${contentKind === "short" ? "1080x1920 Short" : "1280x720"} thumbnail before upload if none selected.`,
   ];
 
   if (playlistUrl) {

@@ -31,15 +31,19 @@ import {
   generateCustomThumbnailDataUrl,
   generateOptimalMetadata,
   getNichePreset,
+  getThumbnailDimensions,
+  recommendThumbnailConfig,
+  resizeImageFileToCanvasDataUrl,
 } from "./reach.js";
 import {
   analyzePublishedVideoAudit,
   analyzeVideoLocally,
   estimateAnalysisDuration,
+  parseIsoDurationToSeconds,
   runOnDeviceSpeechAI,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.18.0";
+const APP_VERSION = "0.19.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -78,28 +82,26 @@ const state = {
   },
 };
 
-function resizeImageFileTo1280x720(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 1280;
-        canvas.height = 720;
-        const ctx = canvas.getContext("2d");
-        const scale = Math.max(1280 / img.width, 720 / img.height);
-        const w = img.width * scale;
-        const h = img.height * scale;
-        ctx.drawImage(img, (1280 - w) / 2, (720 - h) / 2, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.9));
-      };
-      img.onerror = () => reject(new Error("Could not decode selected image"));
-      img.src = reader.result;
-    };
-    reader.onerror = () => reject(new Error("Failed to read image file"));
-    reader.readAsDataURL(file);
-  });
+function syncThumbnailDimensionUi(prefix, contentKind) {
+  const isShort = contentKind === "short";
+  const dims = getThumbnailDimensions(contentKind);
+  if (prefix === "compose") {
+    const lbl = $("thumb-studio-label");
+    if (lbl) lbl.textContent = `Custom ${dims.label} CTR Thumbnail Studio`;
+    const btn = $("gen-thumb-btn");
+    if (btn) btn.textContent = `Generate ${dims.width}×${dims.height}`;
+    const sqlbl = $("thumb-squint-label");
+    if (sqlbl) sqlbl.textContent = `Mobile Feed Squint (${isShort ? "90×160" : "160×90"})`;
+    $("thumb-preview")?.classList.toggle("is-short", isShort);
+    $("thumb-squint-preview")?.classList.toggle("is-short", isShort);
+  } else {
+    const btn = $("opt-gen-thumb-btn");
+    if (btn) btn.textContent = `Generate ${dims.width}×${dims.height} Thumbnail`;
+    const sqlbl = $("opt-thumb-squint-label");
+    if (sqlbl) sqlbl.textContent = `Mobile Squint (${isShort ? "90×160" : "160×90"})`;
+    $("opt-thumb-preview")?.classList.toggle("is-short", isShort);
+    $("opt-thumb-squint")?.classList.toggle("is-short", isShort);
+  }
 }
 
 const $ = (id) => document.getElementById(id);
@@ -149,6 +151,7 @@ function updateComposeCounters() {
 
   $("hashtag-counter").textContent = `${tags.length} tags`;
   $("hashtag-counter").style.color = "";
+  syncThumbnailDimensionUi("compose", $("post-kind")?.value || "video");
   updateReachInspector();
 }
 
@@ -170,6 +173,7 @@ function setThumbnailDataUrl(dataUrl) {
     wrap?.classList.add("hidden");
     dlBtn.classList.add("hidden");
   }
+  syncThumbnailDimensionUi("compose", $("post-kind")?.value || "video");
   updateReachInspector();
 }
 
@@ -1260,10 +1264,12 @@ function setOptimizerThumbnail(dataUrl) {
     wrap?.classList.add("hidden");
     clearBtn?.classList.add("hidden");
   }
+  syncThumbnailDimensionUi("opt", $("opt-kind")?.value || "video");
 }
 
 async function generateOptimizerThumbnail() {
   const title = $("opt-title").value.trim() || state.opt.videoData?.title || "YouTube Video";
+  const contentKind = $("opt-kind")?.value || "video";
   const dataUrl = await generateCustomThumbnailDataUrl({
     title,
     hookText: $("opt-thumb-hook")?.value.trim() || "",
@@ -1271,7 +1277,7 @@ async function generateOptimizerThumbnail() {
     style: $("opt-thumb-style")?.value || "proof-card",
     theme: $("opt-thumb-theme")?.value || "indigo",
     categoryId: $("opt-category")?.value || "27",
-    contentKind: "video",
+    contentKind,
     frameDataUrl: state.opt.localAnalysis?.bestFrameDataUrl || "",
   });
   setOptimizerThumbnail(dataUrl);
@@ -1400,9 +1406,19 @@ async function openVideoOptimizer(accountId, videoId) {
     $("opt-tags").value = (videoData.tags || []).join(", ");
     $("opt-description").value = videoData.description || "";
 
-    const preset = getNichePreset(videoData.categoryId || "27");
-    $("opt-thumb-style").value = preset.recommendedStyle;
-    $("opt-thumb-theme").value = preset.recommendedTheme;
+    const durSec = parseIsoDurationToSeconds(videoData.durationIso);
+    const kind = durSec > 0 && durSec <= 60 ? "short" : "video";
+    if ($("opt-kind")) $("opt-kind").value = kind;
+    syncThumbnailDimensionUi("opt", kind);
+
+    const recThumb = recommendThumbnailConfig({
+      title: videoData.title,
+      categoryId: videoData.categoryId || "27",
+      contentKind: kind,
+      hasFrame: Boolean(state.opt.localAnalysis?.bestFrameDataUrl),
+    });
+    $("opt-thumb-style").value = recThumb.style;
+    $("opt-thumb-theme").value = recThumb.theme;
 
     renderOptimizerPlaylistsGrid();
     refreshOptimizerAudit();
@@ -1544,7 +1560,14 @@ function wireEvents() {
   $("post-caption").addEventListener("input", updateComposeCounters);
   $("post-tags").addEventListener("input", updateComposeCounters);
   $("post-scheduled-at").addEventListener("change", renderUploadPlanBox);
-  $("post-kind").addEventListener("change", renderUploadPlanBox);
+  $("post-kind").addEventListener("change", () => {
+    const kind = $("post-kind").value;
+    syncThumbnailDimensionUi("compose", kind);
+    renderUploadPlanBox();
+    if ($("post-thumbnail-data").value && $("post-title").value.trim()) {
+      generateComposeThumbnail();
+    }
+  });
   $("post-caption-srt")?.addEventListener("input", renderUploadPlanBox);
   $("post-category").addEventListener("change", () => {
     renderNicheGuidance(true);
@@ -1575,18 +1598,36 @@ function wireEvents() {
     });
   }
 
+  $("smart-thumb-style-btn")?.addEventListener("click", async () => {
+    const rec = recommendThumbnailConfig({
+      title: $("post-title").value,
+      categoryId: $("post-category").value,
+      contentKind: $("post-kind").value,
+      hasFrame: Boolean(state.lastAnalysis?.bestFrameDataUrl),
+    });
+    $("thumb-style").value = rec.style;
+    $("thumb-theme").value = rec.theme;
+    if ($("post-title").value.trim()) {
+      await generateComposeThumbnail();
+    }
+    showToast(`Picked ${rec.style} (${rec.dimensions.label}) for your title & niche`);
+  });
+
   $("gen-thumb-btn").addEventListener("click", async () => {
+    const dims = getThumbnailDimensions($("post-kind").value);
     const url = await generateComposeThumbnail();
-    if (url) showToast("1280×720 CTR thumbnail generated (checked for mobile squint)");
+    if (url) showToast(`${dims.label} CTR thumbnail generated`);
   });
 
   $("thumb-file-input").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const kind = $("post-kind").value;
+    const dims = getThumbnailDimensions(kind);
     try {
-      const dataUrl = await resizeImageFileTo1280x720(file);
+      const dataUrl = await resizeImageFileToCanvasDataUrl(file, kind);
       setThumbnailDataUrl(dataUrl);
-      showToast("Custom thumbnail resized to 1280×720");
+      showToast(`Custom thumbnail resized to ${dims.width}×${dims.height}`);
     } catch (err) {
       showToast(err.message, true);
     }
@@ -1595,9 +1636,10 @@ function wireEvents() {
   $("download-thumb-btn").addEventListener("click", () => {
     const dataUrl = $("post-thumbnail-data").value;
     if (!dataUrl) return;
+    const isShort = $("post-kind").value === "short";
     const a = document.createElement("a");
     a.href = dataUrl;
-    a.download = "youtube-thumbnail-1280x720.jpg";
+    a.download = isShort ? "youtube-short-thumbnail-1080x1920.jpg" : "youtube-thumbnail-1280x720.jpg";
     a.click();
   });
 
@@ -1605,12 +1647,13 @@ function wireEvents() {
     const rawTitle = $("post-title").value.trim();
     if (!rawTitle) return showToast("Enter a Video Title first to optimize", true);
     const { playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+    const kind = $("post-kind").value;
     const opt = generateOptimalMetadata({
       title: rawTitle,
       caption: $("post-caption").value,
       tags: $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
       categoryId: $("post-category").value,
-      contentKind: $("post-kind").value,
+      contentKind: kind,
       playlistUrl,
       playlistTitle,
       transcriptText: state.transcriptText,
@@ -1622,10 +1665,18 @@ function wireEvents() {
     if ($("thumb-hook") && !$("thumb-hook").value.trim()) {
       $("thumb-hook").value = opt.thumbnailHook;
     }
+    const rec = recommendThumbnailConfig({
+      title: opt.title,
+      categoryId: opt.categoryId,
+      contentKind: kind,
+      hasFrame: Boolean(state.lastAnalysis?.bestFrameDataUrl),
+    });
+    $("thumb-style").value = rec.style;
+    $("thumb-theme").value = rec.theme;
     renderNicheGuidance(false);
     await generateComposeThumbnail();
     updateComposeCounters();
-    showToast("Title, metadata, category & 1280×720 CTR thumbnail optimized");
+    showToast(`Title, metadata, category & ${rec.dimensions.label} CTR thumbnail optimized`);
   });
 
   $("analyze-video-btn")?.addEventListener("click", async () => {
@@ -2032,22 +2083,29 @@ function wireEvents() {
       if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
     });
   }
+  $("opt-kind")?.addEventListener("change", () => {
+    syncThumbnailDimensionUi("opt", $("opt-kind").value);
+    if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
+  });
   for (const id of ["opt-thumb-hook", "opt-thumb-badge"]) {
     $(id)?.addEventListener("input", () => {
       if ($("opt-thumbnail-data").value) generateOptimizerThumbnail();
     });
   }
   $("opt-gen-thumb-btn")?.addEventListener("click", async () => {
+    const dims = getThumbnailDimensions($("opt-kind")?.value || "video");
     await generateOptimizerThumbnail();
-    showToast("New 1280×720 thumbnail generated");
+    showToast(`New ${dims.label} thumbnail generated`);
   });
   $("opt-thumb-file-input")?.addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const kind = $("opt-kind")?.value || "video";
+    const dims = getThumbnailDimensions(kind);
     try {
-      const dataUrl = await resizeImageFileTo1280x720(file);
+      const dataUrl = await resizeImageFileToCanvasDataUrl(file, kind);
       setOptimizerThumbnail(dataUrl);
-      showToast("Custom thumbnail resized to 1280×720");
+      showToast(`Custom thumbnail resized to ${dims.width}×${dims.height}`);
     } catch (err) {
       showToast(err.message, true);
     }
