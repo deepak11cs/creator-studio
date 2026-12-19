@@ -595,6 +595,37 @@ code { font-size: 0.82rem; color: #93c5fd; word-break: break-all; }
   gap: 8px;
 }
 
+.thumb-preview {
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  margin-top: 6px;
+}
+
+.reach-box {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reach-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 12px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 @media (max-width: 720px) {
   .app-shell {
     padding-top: calc(114px + env(safe-area-inset-top));

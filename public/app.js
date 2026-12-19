@@ -4,12 +4,13 @@ import {
   completeBrowserOAuth,
   isTokenExpired,
 } from "./oauth.js";
-import { publishTarget } from "./publishers.js";
+import { publishTarget, extractPlaylistId } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 import {
   aggregateAudienceMetrics,
   buildSevenDayCadence,
   buildTopContentSeries,
+  fetchAllChannelPlaylists,
   filterPostsByAccount,
   formatCompactNumber,
   paginateList,
@@ -21,14 +22,21 @@ import {
   renderDonutStatusChart,
   renderHorizontalBarList,
 } from "./charts.js";
+import {
+  YOUTUBE_CATEGORIES,
+  evaluateReachScore,
+  generateCustomThumbnailDataUrl,
+  generateOptimalMetadata,
+} from "./reach.js";
 
-const APP_VERSION = "0.15.4";
+const APP_VERSION = "0.16.0";
 const PAGE_SIZE = 10;
 
 const state = {
   accounts: [],
   posts: [],
   templates: [],
+  playlists: [],
   settings: null,
   currentTab: "queue",
   activeAccountId: "all",
@@ -92,6 +100,96 @@ function updateComposeCounters() {
 
   $("hashtag-counter").textContent = `${tags.length} tags`;
   $("hashtag-counter").style.color = "";
+  updateReachInspector();
+}
+
+function setThumbnailDataUrl(dataUrl) {
+  const clean = String(dataUrl || "").trim();
+  $("post-thumbnail-data").value = clean;
+  const img = $("thumb-preview");
+  const dlBtn = $("download-thumb-btn");
+  if (clean) {
+    img.src = clean;
+    img.classList.remove("hidden");
+    dlBtn.classList.remove("hidden");
+  } else {
+    img.removeAttribute("src");
+    img.classList.add("hidden");
+    dlBtn.classList.add("hidden");
+  }
+  updateReachInspector();
+}
+
+function getSelectedPlaylistInfo() {
+  const urlOrId = $("post-playlist-url").value.trim() || $("post-playlist").value.trim();
+  const id = extractPlaylistId(urlOrId) || $("post-playlist").value.trim();
+  const match = state.playlists.find((pl) => pl.id === id);
+  const url =
+    urlOrId && urlOrId.includes("http")
+      ? urlOrId
+      : id
+      ? `https://www.youtube.com/playlist?list=${id}`
+      : "";
+  return {
+    playlistId: id,
+    playlistUrl: url,
+    playlistTitle: match?.title || "",
+  };
+}
+
+function updateReachInspector() {
+  const list = $("reach-checklist");
+  const pill = $("reach-score-pill");
+  if (!list || !pill) return;
+  const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+  const { playlistUrl } = getSelectedPlaylistInfo();
+  const result = evaluateReachScore({
+    title: $("post-title").value,
+    caption: $("post-caption").value,
+    tags,
+    categoryId: $("post-category").value,
+    thumbnailDataUrl: $("post-thumbnail-data").value,
+    playlistUrl,
+  });
+  pill.textContent = `${result.score} / ${result.maxScore} checks (${result.percent}%)`;
+  pill.className = `pill ${result.score >= 5 ? "pill-ok" : result.score >= 3 ? "pill-warn" : "pill-err"}`;
+  list.innerHTML = result.checks
+    .map((c) => `<li>${c.ok ? "✅" : "○"} ${escapeHtml(c.label)}</li>`)
+    .join("");
+}
+
+function renderPlaylistsSelect() {
+  const sel = $("post-playlist");
+  if (!sel) return;
+  const currentId = extractPlaylistId($("post-playlist-url").value) || sel.value;
+  sel.innerHTML =
+    `<option value="">No playlist selected</option>` +
+    state.playlists
+      .map(
+        (pl) =>
+          `<option value="${escapeHtml(pl.id)}">${escapeHtml(pl.title)} (${pl.itemCount})</option>`
+      )
+      .join("");
+  if (currentId && state.playlists.some((pl) => pl.id === currentId)) {
+    sel.value = currentId;
+  }
+}
+
+async function loadChannelPlaylists(announce = false) {
+  try {
+    const list = await fetchAllChannelPlaylists(state.activeAccountId);
+    state.playlists = list;
+    renderPlaylistsSelect();
+    if (announce) {
+      showToast(
+        list.length
+          ? `Loaded ${list.length} playlist(s) from connected channel`
+          : "No playlists found on connected active channels"
+      );
+    }
+  } catch (err) {
+    if (announce) showToast(err.message, true);
+  }
 }
 
 function clearMediaPreview() {
@@ -143,6 +241,7 @@ async function refreshAll() {
   renderAccounts();
   renderTargetPicker();
   renderTemplatesSelect();
+  renderPlaylistsSelect();
   renderGlobalPermissionAlert();
 }
 
@@ -291,15 +390,18 @@ function renderQueue() {
           })
           .join("");
 
+        const catLabel = YOUTUBE_CATEGORIES.find((c) => c.id === String(p.categoryId || "27"))?.label || "Education";
         const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
         return `
         <article class="post-card">
           <div class="card-top">
             <div>
               <strong>${escapeHtml(p.title)}</strong>
-              <div class="muted">${escapeHtml(p.contentKind)} · ${escapeHtml(p.visibility)} · Scheduled: ${escapeHtml(when)}</div>
+              <div class="muted">${escapeHtml(p.contentKind)} · ${escapeHtml(p.visibility)} · ${escapeHtml(catLabel.replace(" (Recommended)", ""))} · Scheduled: ${escapeHtml(when)}</div>
             </div>
             <div class="badges">
+              ${p.thumbnailDataUrl ? `<span class="pill pill-ok">1280×720 Thumb</span>` : ""}
+              ${p.playlistUrl || p.playlistId ? `<span class="pill">Playlist</span>` : ""}
               ${canPublish ? `<button class="btn btn-primary btn-xs" data-publish-id="${escapeHtml(p.id)}" type="button">Publish Now</button>` : ""}
               <button class="btn btn-secondary btn-xs" data-duplicate-id="${escapeHtml(p.id)}" type="button">Duplicate</button>
               <button class="btn btn-secondary btn-xs" data-edit-id="${escapeHtml(p.id)}" type="button">Edit</button>
@@ -649,7 +751,13 @@ async function loadPostIntoCompose(postId, asDuplicate = false) {
   $("post-title").value = asDuplicate ? `${post.title} (Copy)` : post.title;
   $("post-caption").value = post.caption;
   $("post-kind").value = post.contentKind === "short" ? "short" : "video";
+  $("post-category").value = String(post.categoryId || "27");
   $("post-visibility").value = post.visibility;
+  $("post-playlist").value = post.playlistId || "";
+  $("post-playlist-url").value = post.playlistUrl || "";
+  renderPlaylistsSelect();
+  $("thumb-theme").value = post.thumbnailTheme || "indigo";
+  setThumbnailDataUrl(post.thumbnailDataUrl || "");
   $("post-tags").value = (post.tags || []).join(", ");
   $("post-media-asset-id").value = post.mediaAssetId || "";
   $("post-media-url").value = post.mediaUrl || "";
@@ -670,11 +778,19 @@ function resetComposeForm() {
   $("edit-post-id").value = "";
   $("post-media-asset-id").value = "";
   $("upload-status").textContent = "";
+  $("post-category").value = "27";
+  $("thumb-theme").value = "indigo";
+  setThumbnailDataUrl("");
   clearMediaPreview();
   $("compose-heading").textContent = "Schedule YouTube Video";
   $("compose-reset-btn").classList.add("hidden");
   $("save-schedule-btn").textContent = "Schedule Video";
   $("post-scheduled-at").value = toLocalInputValue();
+  try {
+    const savedPl = localStorage.getItem("cs_last_playlist_url") || "";
+    if (savedPl) $("post-playlist-url").value = savedPl;
+  } catch {}
+  renderPlaylistsSelect();
   state.selectedAccountIds.clear();
   updateComposeCounters();
   renderTargetPicker();
@@ -691,8 +807,9 @@ async function executeTargets(post, targetFilterFn, { useNativeYouTubeSchedule =
         publishedAt: new Date().toISOString(),
         remotePostId: outcome.remotePostId,
         remoteUrl: outcome.remoteUrl,
-        errorMessage: null,
+        errorMessage: outcome.warning || null,
       });
+      if (outcome.warning) showToast(outcome.warning, true);
     } catch (err) {
       await store.updateTargetState(post.id, target.id, {
         status: "failed",
@@ -738,12 +855,36 @@ async function submitPost(publishImmediately) {
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const title = $("post-title").value.trim();
+  const contentKind = $("post-kind").value;
+  const theme = $("thumb-theme").value || "indigo";
+  let thumbnailDataUrl = $("post-thumbnail-data").value;
+  if (!thumbnailDataUrl && title) {
+    thumbnailDataUrl = generateCustomThumbnailDataUrl({
+      title,
+      badge: $("thumb-badge").value.trim(),
+      theme,
+      contentKind,
+    });
+    setThumbnailDataUrl(thumbnailDataUrl);
+  }
+  const { playlistId, playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+  try {
+    if (playlistUrl) localStorage.setItem("cs_last_playlist_url", playlistUrl);
+  } catch {}
+
   const payload = {
-    title: $("post-title").value.trim(),
+    title,
     caption: $("post-caption").value,
     tags,
-    contentKind: $("post-kind").value,
+    contentKind,
+    categoryId: $("post-category").value || "27",
     visibility: $("post-visibility").value,
+    playlistId,
+    playlistUrl,
+    playlistTitle,
+    thumbnailDataUrl,
+    thumbnailTheme: theme,
     mediaAssetId: $("post-media-asset-id").value || null,
     mediaUrl: $("post-media-url").value.trim() || null,
     scheduledAt,
@@ -949,6 +1090,90 @@ function wireEvents() {
   $("post-title").addEventListener("input", updateComposeCounters);
   $("post-caption").addEventListener("input", updateComposeCounters);
   $("post-tags").addEventListener("input", updateComposeCounters);
+  $("post-category").addEventListener("change", updateReachInspector);
+  $("post-playlist-url").addEventListener("input", () => {
+    renderPlaylistsSelect();
+    updateReachInspector();
+  });
+  $("post-playlist").addEventListener("change", (e) => {
+    const id = e.target.value;
+    $("post-playlist-url").value = id ? `https://www.youtube.com/playlist?list=${id}` : "";
+    updateReachInspector();
+  });
+  $("load-playlists-btn").addEventListener("click", () => loadChannelPlaylists(true));
+
+  $("gen-thumb-btn").addEventListener("click", () => {
+    const title = $("post-title").value.trim();
+    if (!title) return showToast("Enter a Video Title first to generate thumbnail", true);
+    const dataUrl = generateCustomThumbnailDataUrl({
+      title,
+      badge: $("thumb-badge").value.trim(),
+      theme: $("thumb-theme").value || "indigo",
+      contentKind: $("post-kind").value,
+    });
+    setThumbnailDataUrl(dataUrl);
+    showToast("1280×720 custom thumbnail generated");
+  });
+
+  $("thumb-file-input").addEventListener("change", (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1280;
+        canvas.height = 720;
+        const ctx = canvas.getContext("2d");
+        const scale = Math.max(1280 / img.width, 720 / img.height);
+        const w = img.width * scale;
+        const h = img.height * scale;
+        ctx.drawImage(img, (1280 - w) / 2, (720 - h) / 2, w, h);
+        setThumbnailDataUrl(canvas.toDataURL("image/jpeg", 0.9));
+        showToast("Custom thumbnail resized to 1280×720");
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  $("download-thumb-btn").addEventListener("click", () => {
+    const dataUrl = $("post-thumbnail-data").value;
+    if (!dataUrl) return;
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = "youtube-thumbnail-1280x720.jpg";
+    a.click();
+  });
+
+  $("optimize-reach-btn").addEventListener("click", () => {
+    const rawTitle = $("post-title").value.trim();
+    if (!rawTitle) return showToast("Enter a Video Title first to optimize", true);
+    const { playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+    const opt = generateOptimalMetadata({
+      title: rawTitle,
+      caption: $("post-caption").value,
+      tags: $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+      categoryId: $("post-category").value,
+      contentKind: $("post-kind").value,
+      playlistUrl,
+      playlistTitle,
+    });
+    $("post-title").value = opt.title;
+    $("post-caption").value = opt.caption;
+    $("post-tags").value = opt.tags.join(", ");
+    $("post-category").value = opt.categoryId;
+    const thumb = generateCustomThumbnailDataUrl({
+      title: opt.title,
+      badge: $("thumb-badge").value.trim(),
+      theme: $("thumb-theme").value || "indigo",
+      contentKind: $("post-kind").value,
+    });
+    setThumbnailDataUrl(thumb);
+    updateComposeCounters();
+    showToast("Title, metadata, category & 1280×720 thumbnail optimized for reach");
+  });
 
   $("template-select").addEventListener("change", (e) => {
     $("delete-template-btn").classList.toggle("hidden", !e.target.value);
@@ -1340,7 +1565,12 @@ async function init() {
     switchTab(hashTab);
   }
 
+  try {
+    const savedPl = localStorage.getItem("cs_last_playlist_url") || "";
+    if (savedPl) $("post-playlist-url").value = savedPl;
+  } catch {}
   await Promise.all([refreshAll(), initAppServices()]);
+  loadChannelPlaylists(false);
   if (oauthSucceeded && shouldAutoSync) {
     await syncMetricsNow();
   }

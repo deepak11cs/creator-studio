@@ -1,26 +1,47 @@
 import { store } from "./db.js";
 import { isTokenExpired } from "./oauth.js";
 
-export function buildHashtagCaption(caption, tags = []) {
-  const cleanTags = (tags || [])
-    .map((t) => String(t).trim())
-    .filter(Boolean)
-    .map((t) => (t.startsWith("#") ? t : `#${t}`));
-  if (!cleanTags.length) return caption || "";
-  if (!caption || !caption.trim()) return cleanTags.join(" ");
-  return `${caption.trim()}\n\n${cleanTags.join(" ")}`;
+export function buildHashtagCaption(caption, tags = [], { playlistUrl = "", playlistTitle = "" } = {}) {
+  let body = String(caption || "").trim();
+  const resolvedPlaylistUrl = String(playlistUrl || "").trim();
+  if (resolvedPlaylistUrl && !body.includes(resolvedPlaylistUrl)) {
+    const label = playlistTitle ? `${playlistTitle}` : "Series Playlist";
+    const block = `Watch the full playlist:\n• ${label}: ${resolvedPlaylistUrl}`;
+    body = body ? `${body}\n\n${block}` : block;
+  }
+
+  const lowerBody = body.toLowerCase();
+  const cleanTags = [
+    ...new Set(
+      (tags || [])
+        .map((t) => String(t).trim().replace(/^#+/, "").replace(/\s+/g, ""))
+        .filter((t) => t.length >= 2)
+        .map((t) => `#${t}`)
+        .filter((h) => !lowerBody.includes(h.toLowerCase()))
+    ),
+  ].slice(0, 5);
+
+  if (!cleanTags.length) return body;
+  if (!body) return cleanTags.join(" ");
+  return `${body}\n\n${cleanTags.join(" ")}`;
 }
 
 export function buildYouTubeMetadata(post, useNativePublishAt) {
   const schedMs = new Date(post.scheduledAt).getTime();
   const futureSchedule = useNativePublishAt && schedMs > Date.now() + 60_000;
+  const playlistUrl =
+    post.playlistUrl ||
+    (post.playlistId ? `https://www.youtube.com/playlist?list=${post.playlistId}` : "");
 
   return {
     snippet: {
       title: post.title,
-      description: buildHashtagCaption(post.caption, post.tags),
-      tags: post.tags || [],
-      categoryId: "22",
+      description: buildHashtagCaption(post.caption, post.tags, {
+        playlistUrl,
+        playlistTitle: post.playlistTitle || "",
+      }),
+      tags: (post.tags || []).map((t) => String(t).replace(/^#+/, "").trim()).filter(Boolean),
+      categoryId: String(post.categoryId || "27"),
     },
     status: futureSchedule
       ? {
@@ -33,6 +54,75 @@ export function buildYouTubeMetadata(post, useNativePublishAt) {
           selfDeclaredMadeForKids: false,
         },
   };
+}
+
+function dataUrlToBlob(dataUrl) {
+  const match = String(dataUrl || "").match(/^data:([^;]+);base64,(.+)$/);
+  if (!match) return null;
+  const mime = match[1];
+  const bin = atob(match[2]);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { blob: new Blob([bytes], { type: mime }), mime };
+}
+
+async function uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken) {
+  const parsed = dataUrlToBlob(thumbnailDataUrl);
+  if (!parsed) return { ok: false, warning: "" };
+  try {
+    const res = await fetch(
+      `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": parsed.mime,
+        },
+        body: parsed.blob,
+      }
+    );
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const msg = errData?.error?.message || `HTTP ${res.status}`;
+      return {
+        ok: false,
+        warning:
+          res.status === 403
+            ? "Custom thumbnail skipped (verify channel phone at youtube.com/verify to enable API thumbnails)"
+            : `Custom thumbnail upload warning: ${msg}`,
+      };
+    }
+    return { ok: true, warning: "" };
+  } catch (err) {
+    return { ok: false, warning: `Custom thumbnail skipped: ${err.message}` };
+  }
+}
+
+async function addVideoToYouTubePlaylist(videoId, playlistId, accessToken) {
+  const cleanId = String(playlistId || "").trim();
+  if (!cleanId) return { ok: false, warning: "" };
+  try {
+    const res = await fetch("https://www.googleapis.com/youtube/v3/playlistItems?part=snippet", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json; charset=UTF-8",
+      },
+      body: JSON.stringify({
+        snippet: {
+          playlistId: cleanId,
+          resourceId: { kind: "youtube#video", videoId },
+        },
+      }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      return { ok: false, warning: errData?.error?.message || `Playlist add HTTP ${res.status}` };
+    }
+    return { ok: true, warning: "" };
+  } catch (err) {
+    return { ok: false, warning: err.message };
+  }
 }
 
 async function resolveUploadBlob(post) {
@@ -100,8 +190,33 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
   if (!putRes.ok || !uploaded.id) {
     throw new Error(uploaded?.error?.message || "YouTube video upload failed");
   }
+
+  const warnings = [];
+  if (post.thumbnailDataUrl) {
+    const thumbRes = await uploadYouTubeThumbnail(uploaded.id, post.thumbnailDataUrl, account.accessToken);
+    if (!thumbRes.ok && thumbRes.warning) warnings.push(thumbRes.warning);
+  }
+  const targetPlaylistId =
+    String(post.playlistId || "").trim() || extractPlaylistId(post.playlistUrl);
+  if (targetPlaylistId) {
+    const plRes = await addVideoToYouTubePlaylist(uploaded.id, targetPlaylistId, account.accessToken);
+    if (!plRes.ok && plRes.warning) warnings.push(plRes.warning);
+  }
+
   return {
     remotePostId: uploaded.id,
     remoteUrl: `https://youtube.com/watch?v=${uploaded.id}`,
+    warning: warnings.join("; ") || null,
   };
+}
+
+export function extractPlaylistId(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const url = new URL(s);
+    return url.searchParams.get("list") || "";
+  } catch {
+    return /^[a-zA-Z0-9_-]{8,64}$/.test(s) ? s : "";
+  }
 }

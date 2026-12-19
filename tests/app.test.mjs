@@ -30,6 +30,12 @@ import {
   renderDonutStatusChart,
   renderHorizontalBarList,
 } from "../public/charts.js";
+import {
+  evaluateReachScore,
+  generateOptimalMetadata,
+  optimizeTitleHook,
+  splitTitleForThumbnail,
+} from "../public/reach.js";
 
 const publicDir = path.resolve(import.meta.dirname, "../public");
 
@@ -291,8 +297,55 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.15.4");
+  assert.equal(ver.version, "0.16.0");
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);
+});
+
+test("optimizes reach metadata, defaults category to Education (27), and attaches playlists", () => {
+  assert.equal(
+    optimizeTitleHook("EP -17 | API Gateway Architecture #systemdesign"),
+    "API Gateway Architecture | EP 17"
+  );
+
+  const thumbParts = splitTitleForThumbnail("API Gateway Architecture | EP 17", "", "video");
+  assert.equal(thumbParts.badge, "EP 17");
+  assert.equal(thumbParts.headline, "API Gateway Architecture");
+
+  const opt = generateOptimalMetadata({
+    title: "EP - 16 | Virtual Nodes Fix Hotspots",
+    caption: "",
+    tags: [],
+    categoryId: "22",
+    contentKind: "video",
+    playlistUrl: "https://www.youtube.com/playlist?list=PLWwzr4wyZrVs",
+    playlistTitle: "System Design Full Series",
+  });
+
+  assert.equal(opt.title, "Virtual Nodes Fix Hotspots | EP 16");
+  assert.equal(opt.categoryId, "27");
+  assert.match(opt.caption, /PLWwzr4wyZrVs/);
+  assert.match(opt.caption, /\?/);
+  assert.ok(opt.tags.length >= 5);
+
+  const ytMeta = buildYouTubeMetadata(
+    {
+      title: opt.title,
+      caption: opt.caption,
+      tags: opt.tags,
+      categoryId: opt.categoryId,
+      playlistId: "PLWwzr4wyZrVs",
+      scheduledAt: new Date().toISOString(),
+    },
+    false
+  );
+  assert.equal(ytMeta.snippet.categoryId, "27");
+
+  const score = evaluateReachScore({
+    ...opt,
+    thumbnailDataUrl: "data:image/jpeg;base64,test",
+    playlistUrl: "https://www.youtube.com/playlist?list=PLWwzr4wyZrVs",
+  });
+  assert.equal(score.score, 6);
 });

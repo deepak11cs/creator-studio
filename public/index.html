@@ -49,7 +49,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.15.4",
+          "softwareVersion": "0.16.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -205,9 +205,12 @@
           <div class="field full">
             <div class="targets-header">
               <label for="post-title">Video Title *</label>
-              <span id="title-counter" class="muted">0 / 100 YT</span>
+              <div class="badges">
+                <button id="optimize-reach-btn" class="btn btn-primary btn-xs" type="button">Optimize Metadata &amp; Reach</button>
+                <span id="title-counter" class="muted">0 / 100 YT</span>
+              </div>
             </div>
-            <input id="post-title" type="text" required placeholder="e.g. Behind the scenes of our new studio" />
+            <input id="post-title" type="text" required placeholder="Hook-first title (e.g. Why Round Robin Fails | EP 18)" />
           </div>
 
           <div class="field full">
@@ -215,7 +218,7 @@
               <label for="post-caption">Description</label>
               <span id="caption-counter" class="muted">0 / 5000 YT</span>
             </div>
-            <textarea id="post-caption" rows="4" placeholder="Write your YouTube video description..."></textarea>
+            <textarea id="post-caption" rows="5" placeholder="Hook, bullet takeaways, playlist link, question for comments, and #hashtags..."></textarea>
             <div class="template-bar">
               <select id="template-select" aria-label="Description templates">
                 <option value="">Insert saved description/tag template...</option>
@@ -230,7 +233,21 @@
             <label for="post-kind">Content Format</label>
             <select id="post-kind">
               <option value="video">YouTube Video</option>
-              <option value="short">YouTube Short</option>
+              <option value="short">YouTube Short (&lt;=58s)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="post-category">YouTube Category</label>
+            <select id="post-category">
+              <option value="27" selected>Education (Recommended)</option>
+              <option value="28">Science &amp; Technology</option>
+              <option value="26">Howto &amp; Style</option>
+              <option value="24">Entertainment</option>
+              <option value="22">People &amp; Blogs</option>
+              <option value="20">Gaming</option>
+              <option value="1">Film &amp; Animation</option>
+              <option value="10">Music</option>
             </select>
           </div>
 
@@ -243,12 +260,51 @@
             </select>
           </div>
 
+          <div class="field">
+            <div class="targets-header">
+              <label for="post-playlist">Attach Playlist</label>
+              <button id="load-playlists-btn" class="btn btn-ghost btn-xs" type="button">Load My Playlists</button>
+            </div>
+            <select id="post-playlist">
+              <option value="">No playlist selected</option>
+            </select>
+          </div>
+
+          <div class="field full">
+            <label for="post-playlist-url">Or Paste Playlist URL / ID (auto-attached to description &amp; playlist)</label>
+            <input id="post-playlist-url" type="text" placeholder="https://www.youtube.com/playlist?list=PL..." />
+          </div>
+
           <div class="field full">
             <div class="targets-header">
-              <label for="post-tags">Video Tags (comma-separated)</label>
+              <label for="post-tags">Search Tags (comma-separated)</label>
               <span id="hashtag-counter" class="muted">0 tags</span>
             </div>
-            <input id="post-tags" type="text" placeholder="creator, vlog, shorts, tutorial" />
+            <input id="post-tags" type="text" placeholder="system design, api gateway, backend engineering" />
+          </div>
+
+          <div class="field full">
+            <label>Custom 1280×720 Thumbnail (Auto-Generated or Upload)</label>
+            <div class="media-box">
+              <div class="media-upload-row">
+                <select id="thumb-theme" style="max-width:190px" aria-label="Thumbnail theme">
+                  <option value="indigo">Theme: Dark Tech</option>
+                  <option value="crimson">Theme: Red Alert</option>
+                  <option value="emerald">Theme: Emerald Systems</option>
+                  <option value="amber">Theme: Deep Dive Gold</option>
+                </select>
+                <input id="thumb-badge" type="text" style="max-width:150px" placeholder="Badge (e.g. EP 18)" />
+                <button id="gen-thumb-btn" class="btn btn-primary btn-xs" type="button">Generate 1280×720</button>
+                <label class="btn btn-secondary btn-xs" style="cursor:pointer">
+                  Upload Image
+                  <input id="thumb-file-input" type="file" accept="image/*" class="hidden" />
+                </label>
+                <button id="download-thumb-btn" class="btn btn-ghost btn-xs hidden" type="button">Download</button>
+              </div>
+              <input id="post-thumbnail-data" type="hidden" />
+              <img id="thumb-preview" class="thumb-preview hidden" alt="Custom YouTube thumbnail preview" />
+              <small class="muted">Automatically generated before publish if blank and uploaded via YouTube API.</small>
+            </div>
           </div>
 
           <div class="field full">
@@ -289,6 +345,14 @@
             </div>
             <input id="target-search" type="search" placeholder="Filter channels by handle or name..." />
             <div id="target-picker" class="target-grid"></div>
+          </div>
+
+          <div id="reach-box" class="field full reach-box">
+            <div class="targets-header">
+              <strong>Reach Readiness</strong>
+              <span id="reach-score-pill" class="pill pill-warn">0 / 6 checks</span>
+            </div>
+            <ul id="reach-checklist" class="reach-checklist"></ul>
           </div>
 
           <div id="compose-perm-warning" class="field full alert-banner hidden" role="alert"></div>
@@ -375,7 +439,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.15.4</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.16.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>

@@ -333,3 +333,46 @@ export async function refreshPublishedPostMetrics(accountId = "all") {
 
   return refreshedTargets;
 }
+
+export async function fetchAllChannelPlaylists(accountId = "all") {
+  const allAccounts = await store.listAccounts("youtube");
+  const accounts =
+    accountId && accountId !== "all"
+      ? allAccounts.filter((a) => a.id === accountId)
+      : allAccounts;
+  const seen = new Set();
+  const playlists = [];
+
+  for (const view of accounts) {
+    if (!view.active) continue;
+    const acc = await store.getAccountWithSecret(view.id);
+    if (!acc || isTokenExpired(acc) || !acc.accessToken) continue;
+
+    try {
+      const res = await fetch(
+        "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25",
+        { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+      );
+      if (res.status === 401) {
+        await markAccountTokenExpired(acc);
+        continue;
+      }
+      if (!res.ok) continue;
+      const data = await res.json();
+      for (const item of data.items || []) {
+        if (!item.id || seen.has(item.id)) continue;
+        seen.add(item.id);
+        playlists.push({
+          id: item.id,
+          title: item.snippet?.title || "Untitled Playlist",
+          url: `https://www.youtube.com/playlist?list=${item.id}`,
+          itemCount: Number(item.contentDetails?.itemCount || 0),
+          accountId: acc.id,
+          accountHandle: acc.handle,
+        });
+      }
+    } catch {}
+  }
+
+  return playlists;
+}
