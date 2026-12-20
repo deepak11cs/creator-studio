@@ -10,11 +10,31 @@ export const YOUTUBE_CATEGORIES = [
 ];
 
 export const THUMBNAIL_STYLES = [
-  { id: "proof-card", label: "Niche Concept + Focal Diagram", hint: "High-contrast dark background, niche diagram/icon & bold 3-5 word hook" },
-  { id: "split-vs", label: "Split Comparison (VS / Before-After)", hint: "Dual-tone split screen with glowing VS badge — top CTR for comparisons" },
-  { id: "big-stat", label: "Giant Stat / Curiosity Number", hint: "Massive metric/number callout paired with a 3-word curiosity hook" },
-  { id: "video-frame", label: "Video Frame Pop + Dark Scrim", hint: "Uses sharpest analyzed frame from your video + crisp left-side text scrim" },
-  { id: "minimal-pro", label: "Minimalist Clean Creator", hint: "Editorial bold sans-serif typography, corner pill & clean glass panel" },
+  {
+    id: "proof-card",
+    label: "Niche Concept + Focal Diagram",
+    hint: "High-contrast dark background, niche diagram/icon & bold 3-5 word hook",
+  },
+  {
+    id: "split-vs",
+    label: "Split Comparison (VS / Before-After)",
+    hint: "Dual-tone split screen with glowing VS badge — top CTR for comparisons",
+  },
+  {
+    id: "big-stat",
+    label: "Giant Stat / Curiosity Number",
+    hint: "Massive metric/number callout paired with a 3-word curiosity hook",
+  },
+  {
+    id: "video-frame",
+    label: "Video Frame Pop + Dark Scrim",
+    hint: "Uses sharpest analyzed frame from your video + crisp left-side text scrim",
+  },
+  {
+    id: "minimal-pro",
+    label: "Minimalist Clean Creator",
+    hint: "Editorial bold sans-serif typography, corner pill & clean glass panel",
+  },
 ];
 
 export const THUMBNAIL_THEMES = {
@@ -133,11 +153,41 @@ export const THUMBNAIL_TEXT_STYLES = [
 ];
 
 export const THUMBNAIL_VARIANTS = [
-  { id: "var-montserrat-editorial", label: "Editorial Black (L)", fontId: "montserrat", fontScale: 1.0, textStyle: "editorial-glow" },
-  { id: "var-anton-impact", label: "Cinema Condensed (XL)", fontId: "anton", fontScale: 1.14, textStyle: "crisp-outline" },
-  { id: "var-bebas-glass", label: "Tall Glass Card (XXL)", fontId: "bebas", fontScale: 1.24, textStyle: "glass-plate" },
-  { id: "var-space-modern", label: "Tech Studio (Medium)", fontId: "space", fontScale: 0.92, textStyle: "pill-pop" },
-  { id: "var-oswald-bar", label: "Pro Accent Bar (L+)", fontId: "oswald", fontScale: 1.06, textStyle: "accent-stripe" },
+  {
+    id: "var-montserrat-editorial",
+    label: "Editorial Black (L)",
+    fontId: "montserrat",
+    fontScale: 1.0,
+    textStyle: "editorial-glow",
+  },
+  {
+    id: "var-anton-impact",
+    label: "Cinema Condensed (XL)",
+    fontId: "anton",
+    fontScale: 1.14,
+    textStyle: "crisp-outline",
+  },
+  {
+    id: "var-bebas-glass",
+    label: "Tall Glass Card (XXL)",
+    fontId: "bebas",
+    fontScale: 1.24,
+    textStyle: "glass-plate",
+  },
+  {
+    id: "var-space-modern",
+    label: "Tech Studio (Medium)",
+    fontId: "space",
+    fontScale: 0.92,
+    textStyle: "pill-pop",
+  },
+  {
+    id: "var-oswald-bar",
+    label: "Pro Accent Bar (L+)",
+    fontId: "oswald",
+    fontScale: 1.06,
+    textStyle: "accent-stripe",
+  },
 ];
 
 function resolveFontSpec(fontId = "montserrat") {
@@ -167,17 +217,18 @@ async function ensureThumbnailFontsLoaded() {
 }
 
 export const NICHE_PRESETS = {
-  "27": {
+  27: {
     name: "Education",
     recommendedStyle: "split-vs",
     recommendedTheme: "indigo",
     defaultBadge: "LEARN",
     visualMotif: "nodes",
-    ctrRule: "Metaphor or X-vs-Y split + simplified concept diagram + 3-5 word curiosity gap (never repeat full title).",
+    ctrRule:
+      "Metaphor or X-vs-Y split + simplified concept diagram + 3-5 word curiosity gap (never repeat full title).",
     durationRule: "<=58s vertical for Shorts discovery OR 6-12 min deep-dive VOD for Search/Browse watch time.",
     sampleKeywords: ["explained", "system design", "tutorial", "architecture"],
   },
-  "28": {
+  28: {
     name: "Science & Technology",
     recommendedStyle: "big-stat",
     recommendedTheme: "indigo",
@@ -187,7 +238,7 @@ export const NICHE_PRESETS = {
     durationRule: "<=58s fast demo Short OR 8-14 min hands-on breakdown.",
     sampleKeywords: ["tech explained", "performance", "benchmarks", "engineering"],
   },
-  "26": {
+  26: {
     name: "Howto & Style",
     recommendedStyle: "proof-card",
     recommendedTheme: "emerald",
@@ -197,7 +248,7 @@ export const NICHE_PRESETS = {
     durationRule: "Tight step-by-step flow with timestamps & zero dead-air pauses.",
     sampleKeywords: ["how to", "step by step", "workflow", "guide"],
   },
-  "24": {
+  24: {
     name: "Entertainment",
     recommendedStyle: "video-frame",
     recommendedTheme: "crimson",
@@ -207,7 +258,7 @@ export const NICHE_PRESETS = {
     durationRule: "Strong visual/vocal hook inside the first 2 seconds.",
     sampleKeywords: ["reaction", "breakdown", "highlights", "story"],
   },
-  "20": {
+  20: {
     name: "Gaming",
     recommendedStyle: "video-frame",
     recommendedTheme: "neon",
@@ -217,17 +268,18 @@ export const NICHE_PRESETS = {
     durationRule: "Zero slow intros — start directly on peak action or stakes.",
     sampleKeywords: ["gameplay", "pro tips", "clutch", "guide"],
   },
-  "22": {
+  22: {
     name: "People & Blogs",
     recommendedStyle: "video-frame",
     recommendedTheme: "crimson",
     defaultBadge: "REAL TALK",
     visualMotif: "spark",
-    ctrRule: "Personal high-contrast frame + honest 3-word tension/takeaway hook. (Note: Education/Tech often ranks better in Search.)",
+    ctrRule:
+      "Personal high-contrast frame + honest 3-word tension/takeaway hook. (Note: Education/Tech often ranks better in Search.)",
     durationRule: "Cut rambling filler; start directly with tension or outcome.",
     sampleKeywords: ["creator journey", "behind the scenes", "insights"],
   },
-  "1": {
+  1: {
     name: "Film & Animation",
     recommendedStyle: "video-frame",
     recommendedTheme: "cinema",
@@ -237,7 +289,7 @@ export const NICHE_PRESETS = {
     durationRule: "Keep opening shot visually arresting within first 1.5s.",
     sampleKeywords: ["animation", "filmmaking", "visual storytelling", "breakdown"],
   },
-  "10": {
+  10: {
     name: "Music",
     recommendedStyle: "minimal-pro",
     recommendedTheme: "violet",
@@ -254,10 +306,52 @@ export function getNichePreset(categoryId = "27") {
 }
 
 const STOP_WORDS = new Set([
-  "a", "an", "and", "are", "as", "at", "be", "by", "do", "does", "for", "from",
-  "how", "in", "into", "is", "it", "its", "of", "on", "or", "the", "to", "under",
-  "use", "using", "what", "when", "why", "with", "your", "you", "explained",
-  "minute", "seconds", "ep", "part", "series",
+  "a",
+  "an",
+  "and",
+  "are",
+  "as",
+  "at",
+  "be",
+  "by",
+  "do",
+  "does",
+  "for",
+  "from",
+  "how",
+  "in",
+  "into",
+  "is",
+  "it",
+  "its",
+  "of",
+  "on",
+  "or",
+  "the",
+  "to",
+  "under",
+  "use",
+  "using",
+  "what",
+  "when",
+  "why",
+  "with",
+  "your",
+  "you",
+  "explained",
+  "minute",
+  "seconds",
+  "ep",
+  "part",
+  "series",
+  "today",
+  "compare",
+  "comparing",
+  "comparison",
+  "difference",
+  "differences",
+  "video",
+  "channel",
 ]);
 
 export function optimizeTitleHook(rawTitle) {
@@ -373,19 +467,28 @@ export function computeTextSpacing(fontSize, fontSpec = {}, textStyle = "editori
   const letterSpacingPx = condensed
     ? Math.max(1.5, Number((fs * 0.025).toFixed(1)))
     : Math.max(0.5, Number((fs * 0.01).toFixed(1)));
-  const wordGap = Math.round(fs * (condensed ? 0.30 : 0.25));
+  const wordGap = Math.round(fs * (condensed ? 0.3 : 0.25));
   const pillPadX = textStyle === "pill-pop" ? Math.round(fs * 0.16) : 0;
   const lineFactor = Math.max(1.16, (fontSpec?.lineHeight || 1.08) + 0.11);
   const lineHeight = Math.round(
-    fs * (textStyle === "pill-pop" || textStyle === "glass-plate" ? lineFactor + 0.06 : lineFactor)
+    fs * (textStyle === "pill-pop" || textStyle === "glass-plate" ? lineFactor + 0.06 : lineFactor),
   );
   const sectionGap = Math.round(fs * 0.36);
   const badgeHeight = 46;
-  return { letterSpacingPx, wordGap, pillPadX, lineHeight, sectionGap, badgeHeight };
+  return {
+    letterSpacingPx,
+    wordGap,
+    pillPadX,
+    lineHeight,
+    sectionGap,
+    badgeHeight,
+  };
 }
 
 function measureSpacedLineWidth(ctx, line, spacing, highlightAllFn = () => false) {
-  const words = String(line || "").split(/\s+/).filter(Boolean);
+  const words = String(line || "")
+    .split(/\s+/)
+    .filter(Boolean);
   let width = 0;
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
@@ -398,15 +501,15 @@ function measureSpacedLineWidth(ctx, line, spacing, highlightAllFn = () => false
 }
 
 function wrapLines(ctx, text, maxWidth, maxLines = 3, spacing = null) {
-  const words = String(text || "").split(/\s+/).filter(Boolean);
+  const words = String(text || "")
+    .split(/\s+/)
+    .filter(Boolean);
   const lines = [];
   let line = "";
   for (const w of words) {
     const candidate = line ? `${line} ${w}` : w;
     const width = spacing
-      ? measureSpacedLineWidth(ctx, candidate, spacing, (wd) =>
-          POWER_WORD_RE.test(wd.replace(/[^a-z0-9%]/gi, ""))
-        )
+      ? measureSpacedLineWidth(ctx, candidate, spacing, (wd) => POWER_WORD_RE.test(wd.replace(/[^a-z0-9%]/gi, "")))
       : ctx.measureText(candidate).width;
     if (width <= maxWidth) {
       line = candidate;
@@ -422,12 +525,23 @@ function wrapLines(ctx, text, maxWidth, maxLines = 3, spacing = null) {
 
 export function getThumbnailDimensions(contentKind = "video") {
   if (contentKind === "short") {
-    return { width: 1080, height: 1920, aspect: "9 / 16", label: "1080×1920 (9:16 Short)" };
+    return {
+      width: 1080,
+      height: 1920,
+      aspect: "9 / 16",
+      label: "1080×1920 (9:16 Short)",
+    };
   }
-  return { width: 1280, height: 720, aspect: "16 / 9", label: "1280×720 (16:9 Video)" };
+  return {
+    width: 1280,
+    height: 720,
+    aspect: "16 / 9",
+    label: "1280×720 (16:9 Video)",
+  };
 }
 
-const POWER_WORD_RE = /^(?:\d+(?:\.\d+)?(?:%|ms|x|k|m|s)?|vs|fail|fails|broken|crash|never|stop|secret|why|fast|10x|zero|top|best|free|new|pro|truth|fix|fixed|alert|wins|winner)$/i;
+const POWER_WORD_RE =
+  /^(?:\d+(?:\.\d+)?(?:%|ms|x|k|m|s)?|vs|fail|fails|broken|crash|never|stop|secret|why|fast|10x|zero|top|best|free|new|pro|truth|fix|fixed|alert|wins|winner)$/i;
 
 export function recommendThumbnailConfig({
   title = "",
@@ -471,10 +585,17 @@ export function recommendThumbnailConfig({
   }
 
   // AI Theme selection combining semantic sentiment + analyzed frame color tone
-  if (/\b(?:fail(?:s|ed|ing)?|crash(?:es|ed|ing)?|burns|dead|mistake(?:s)?|stop|broken|danger|warning)\b/i.test(combinedText)) {
+  if (
+    /\b(?:fail(?:s|ed|ing)?|crash(?:es|ed|ing)?|burns|dead|mistake(?:s)?|stop|broken|danger|warning)\b/i.test(
+      combinedText,
+    )
+  ) {
     theme = "crimson";
     reasons.push("Urgent/mistake keywords detected -> Crimson & Amber palette for high alert CTR");
-  } else if (/\b(?:fix|fixed|fast|speed|scale|wins|best|steps|proven|profit|growth)\b/i.test(combinedText) && ["26", "27", "28"].includes(String(categoryId))) {
+  } else if (
+    /\b(?:fix|fixed|fast|speed|scale|wins|best|steps|proven|profit|growth)\b/i.test(combinedText) &&
+    ["26", "27", "28"].includes(String(categoryId))
+  ) {
     theme = "emerald";
   } else if (hasFrame && dominantTone === "warm") {
     theme = "indigo";
@@ -517,14 +638,22 @@ export function recommendThumbnailConfig({
       recommendedHook = spokenPunch;
       reasons.push("Extracted opening spoken hook from Whisper AI transcript");
     }
-  } else if (firstVoiceDelay !== null && firstVoiceDelay !== undefined && firstVoiceDelay > 1.8 && !/\b(?:WHY|HOW|STOP)\b/i.test(recommendedHook)) {
+  } else if (
+    firstVoiceDelay !== null &&
+    firstVoiceDelay !== undefined &&
+    firstVoiceDelay > 1.8 &&
+    !/\b(?:WHY|HOW|STOP)\b/i.test(recommendedHook)
+  ) {
     const words = recommendedHook.split(/\s+/).slice(0, 3).join(" ");
     recommendedHook = `WHY ${words}`;
     reasons.push(`Voice starts at ${firstVoiceDelay}s -> strengthened visual hook with "WHY" curiosity opener`);
   }
 
   const textSide = contentKind === "short" ? comp?.safeVerticalZone || "top" : comp?.safeTextZone || "left";
-  const focusPoint = comp?.focusPoint || { xNorm: textSide === "left" ? 0.75 : 0.25, yNorm: 0.48 };
+  const focusPoint = comp?.focusPoint || {
+    xNorm: textSide === "left" ? 0.75 : 0.25,
+    yNorm: 0.48,
+  };
   const frameBoost = {
     brightness: avgBrightness < 85 ? 1.18 : avgBrightness > 185 ? 0.93 : 1.04,
     contrast: avgContrast < 36 ? 1.24 : 1.1,
@@ -534,7 +663,7 @@ export function recommendThumbnailConfig({
 
   if (comp && hasFrame) {
     reasons.push(
-      `Local CV placed headline on ${textSide.toUpperCase()} opposite subject focus (${Math.round(focusPoint.xNorm * 100)}%, ${Math.round(focusPoint.yNorm * 100)}%)`
+      `Local CV placed headline on ${textSide.toUpperCase()} opposite subject focus (${Math.round(focusPoint.xNorm * 100)}%, ${Math.round(focusPoint.yNorm * 100)}%)`,
     );
   }
 
@@ -605,7 +734,14 @@ function drawCuriosityArrow(ctx, x1, y1, cx, cy, x2, y2, color = "#ef4444", scal
 
 function drawVignetteAndRim(ctx, w, h, palette) {
   ctx.save();
-  const edge = ctx.createRadialGradient(w * 0.5, h * 0.48, Math.min(w, h) * 0.3, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
+  const edge = ctx.createRadialGradient(
+    w * 0.5,
+    h * 0.48,
+    Math.min(w, h) * 0.3,
+    w * 0.5,
+    h * 0.5,
+    Math.max(w, h) * 0.78,
+  );
   edge.addColorStop(0, "transparent");
   edge.addColorStop(1, "rgba(2, 4, 12, 0.58)");
   ctx.fillStyle = edge;
@@ -681,7 +817,10 @@ function drawNicheArt(ctx, motif, palette, cx, cy, scale = 1) {
     ctx.stroke();
 
     // Glowing node endpoints
-    for (const [nx, ny, c] of [[-140, 75, palette.accent], [145, -60, palette.accent2]]) {
+    for (const [nx, ny, c] of [
+      [-140, 75, palette.accent],
+      [145, -60, palette.accent2],
+    ]) {
       ctx.fillStyle = c;
       ctx.beginPath();
       ctx.arc(nx, ny, 14, 0, Math.PI * 2);
@@ -756,7 +895,11 @@ function drawNicheArt(ctx, motif, palette, cx, cy, scale = 1) {
 function drawPillBadge(ctx, text, x, y, palette, scale = 1, align = "left", fontSpec = THUMBNAIL_FONTS.montserrat) {
   ctx.save();
   const fs = Math.round(24 * scale);
-  ctx.font = makeCanvasFont(fs, fontSpec === THUMBNAIL_FONTS.anton || fontSpec === THUMBNAIL_FONTS.bebas ? THUMBNAIL_FONTS.montserrat : fontSpec, "800");
+  ctx.font = makeCanvasFont(
+    fs,
+    fontSpec === THUMBNAIL_FONTS.anton || fontSpec === THUMBNAIL_FONTS.bebas ? THUMBNAIL_FONTS.montserrat : fontSpec,
+    "800",
+  );
   const padX = Math.round(20 * scale);
   const dotR = Math.round(5 * scale);
   const h = Math.round(46 * scale);
@@ -803,7 +946,7 @@ function drawOutlinedHeadline(
   startY,
   fontSize,
   accentColor,
-  { centered = false, align = "", fontSpec = THUMBNAIL_FONTS.montserrat, textStyle = "editorial-glow" } = {}
+  { centered = false, align = "", fontSpec = THUMBNAIL_FONTS.montserrat, textStyle = "editorial-glow" } = {},
 ) {
   ctx.save();
   const f = typeof fontSpec === "string" ? resolveFontSpec(fontSpec) : fontSpec || THUMBNAIL_FONTS.montserrat;
@@ -815,7 +958,7 @@ function drawOutlinedHeadline(
   const lh = sp.lineHeight;
   let y = startY;
   const anyPowerWord = lines.some((ln) =>
-    ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, "")))
+    ln.split(/\s+/).some((w) => POWER_WORD_RE.test(w.replace(/[^a-z0-9%]/gi, ""))),
   );
 
   // Measure actual spaced width per line for crisp alignment & frosted box padding
@@ -823,16 +966,11 @@ function drawOutlinedHeadline(
     measureSpacedLineWidth(ctx, ln, sp, (w) => {
       const bare = w.replace(/[^a-z0-9%]/gi, "");
       return anyPowerWord ? POWER_WORD_RE.test(bare) : idx === lines.length - 1;
-    })
+    }),
   );
   const maxBlockW = Math.max(0, ...lineWidths);
   const totalBlockH = lines.length > 0 ? (lines.length - 1) * lh + fontSize : 0;
-  const blockLeft =
-    resolvedAlign === "center"
-      ? x - maxBlockW / 2
-      : resolvedAlign === "right"
-        ? x - maxBlockW
-        : x;
+  const blockLeft = resolvedAlign === "center" ? x - maxBlockW / 2 : resolvedAlign === "right" ? x - maxBlockW : x;
 
   if (textStyle === "glass-plate" && lines.length) {
     const padX = Math.round(fontSize * 0.34);
@@ -917,12 +1055,7 @@ function drawOutlinedHeadline(
           if (textStyle === "editorial-glow") {
             ctx.shadowBlur = 12;
             ctx.shadowOffsetY = 0;
-            ctx.fillRect(
-              curX,
-              y + fontSize * 0.98,
-              wWidth,
-              Math.max(5, Math.round(fontSize * 0.075))
-            );
+            ctx.fillRect(curX, y + fontSize * 0.98, wWidth, Math.max(5, Math.round(fontSize * 0.075)));
           }
         } else {
           const textGrad = ctx.createLinearGradient(0, y, 0, y + fontSize);
@@ -1038,13 +1171,15 @@ function fitFontSizeToLines(
   minFs = 36,
   maxLines = 3,
   fontSpec = THUMBNAIL_FONTS.montserrat,
-  textStyle = "editorial-glow"
+  textStyle = "editorial-glow",
 ) {
   for (let fs = startFs; fs >= minFs; fs -= 4) {
     ctx.font = makeCanvasFont(fs, fontSpec);
     const sp = computeTextSpacing(fs, fontSpec, textStyle);
     if ("letterSpacing" in ctx) ctx.letterSpacing = `${sp.letterSpacingPx}px`;
-    const words = String(text || "").split(/\s+/).filter(Boolean);
+    const words = String(text || "")
+      .split(/\s+/)
+      .filter(Boolean);
     const anyTooWide = words.some((w) => ctx.measureText(w).width + sp.pillPadX * 2 > maxWidth * 0.94);
     if (!anyTooWide && wrapLines(ctx, text, maxWidth * 0.96, maxLines, sp).length <= maxLines) {
       if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
@@ -1071,7 +1206,7 @@ async function drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, bl
           contrast: Math.max(1.08, ai?.frameBoost?.contrast || 1.12),
           saturate: Math.min(1.5, (ai?.frameBoost?.saturate || 1.12) * 1.15),
         },
-        blurAmount
+        blurAmount,
       );
       ctx.drawImage(img, (dims.width - w) / 2, (dims.height - h) / 2, w, h);
     } else if (blurAmount > 0) {
@@ -1174,7 +1309,14 @@ export async function generateCustomThumbnailDataUrl({
   // Render selected video frame behind ANY style (blurred when blurBg=true, crisp ambient when blurBg=false)
   const hasBlurredBg = Boolean(frameDataUrl && style !== "video-frame");
   if (hasBlurredBg) {
-    await drawBlurredFrameBackdrop(ctx, frameDataUrl, dims, ai, palette, blurBg ? Math.max(4, Number(blurAmount) || 14) : 0);
+    await drawBlurredFrameBackdrop(
+      ctx,
+      frameDataUrl,
+      dims,
+      ai,
+      palette,
+      blurBg ? Math.max(4, Number(blurAmount) || 14) : 0,
+    );
   }
 
   if (style === "video-frame" && frameDataUrl) {
@@ -1207,7 +1349,13 @@ export async function generateCustomThumbnailDataUrl({
       ctx.fillStyle = scrim;
       ctx.fillRect(0, 0, dims.width, dims.height);
 
-      drawSpotlightRing(ctx, fx, textOnBottom ? Math.min(820, Math.max(360, fy)) : Math.max(980, fy), 135, palette.accent2);
+      drawSpotlightRing(
+        ctx,
+        fx,
+        textOnBottom ? Math.min(820, Math.max(360, fy)) : Math.max(980, fy),
+        135,
+        palette.accent2,
+      );
 
       const badgeY = textOnBottom ? 930 : 240;
       drawPillBadge(ctx, parts.badge, dims.width / 2, badgeY, palette, 1.28, "center", fontSpec);
@@ -1219,7 +1367,7 @@ export async function generateCustomThumbnailDataUrl({
         48,
         3,
         fontSpec,
-        textStyle
+        textStyle,
       );
       const sp = computeTextSpacing(fs, fontSpec, textStyle);
       const headY = badgeY + Math.round(sp.badgeHeight * 1.28) + sp.sectionGap;
@@ -1254,7 +1402,7 @@ export async function generateCustomThumbnailDataUrl({
         44,
         3,
         fontSpec,
-        textStyle
+        textStyle,
       );
       const sp = computeTextSpacing(fs, fontSpec, textStyle);
       const headY = 68 + sp.badgeHeight + sp.sectionGap;
@@ -1267,10 +1415,7 @@ export async function generateCustomThumbnailDataUrl({
       });
     }
   } else if (style === "split-vs") {
-    const compareList =
-      parts.compareItems && parts.compareItems.length >= 3
-        ? parts.compareItems.slice(0, 3)
-        : null;
+    const compareList = parts.compareItems && parts.compareItems.length >= 3 ? parts.compareItems.slice(0, 3) : null;
     const panelAlpha = hasBlurredBg ? 0.52 : 0.94;
 
     if (compareList && isShort) {
@@ -1348,7 +1493,16 @@ export async function generateCustomThumbnailDataUrl({
       drawPillBadge(ctx, parts.badge, dims.width / 2, 42, palette, 0.96, "center", fontSpec);
       compareList.forEach((term, idx) => {
         const centerX = colW * idx + colW / 2;
-        drawPillBadge(ctx, `#${idx + 1}`, centerX, 152, { pillBg: "#0f172a", pillText: colColors[idx][2] }, 0.72, "center", fontSpec);
+        drawPillBadge(
+          ctx,
+          `#${idx + 1}`,
+          centerX,
+          152,
+          { pillBg: "#0f172a", pillText: colColors[idx][2] },
+          0.72,
+          "center",
+          fontSpec,
+        );
         const fs = fitFontSizeToLines(ctx, term, colW - 72, scaleFs(64), 32, 3, fontSpec, textStyle);
         const sp = computeTextSpacing(fs, fontSpec, textStyle);
         const headY = 152 + Math.round(sp.badgeHeight * 0.72) + sp.sectionGap + 12;
@@ -1397,7 +1551,11 @@ export async function generateCustomThumbnailDataUrl({
       const topY = 235 + Math.round(topSp.badgeHeight * 1.25) + topSp.sectionGap + 18;
       ctx.font = makeCanvasFont(topFs, fontSpec);
       const topLines = wrapLines(ctx, parts.leftSide, 860, 2, topSp);
-      drawOutlinedHeadline(ctx, topLines, dims.width / 2, topY, topFs, "#fca5a5", { centered: true, fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, topLines, dims.width / 2, topY, topFs, "#fca5a5", {
+        centered: true,
+        fontSpec,
+        textStyle,
+      });
 
       drawVsEmblem(ctx, dims.width / 2, 940, 82, 58);
 
@@ -1405,7 +1563,11 @@ export async function generateCustomThumbnailDataUrl({
       const botSp = computeTextSpacing(botFs, fontSpec, textStyle);
       ctx.font = makeCanvasFont(botFs, fontSpec);
       const botLines = wrapLines(ctx, parts.rightSide, 860, 2, botSp);
-      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1110, botFs, "#86efac", { centered: true, fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, botLines, dims.width / 2, 1110, botFs, "#86efac", {
+        centered: true,
+        fontSpec,
+        textStyle,
+      });
     } else {
       ctx.save();
       ctx.globalAlpha = panelAlpha;
@@ -1444,7 +1606,10 @@ export async function generateCustomThumbnailDataUrl({
       const leftHeadY = 138 + Math.round(lSp.badgeHeight * 0.72) + lSp.sectionGap;
       ctx.font = makeCanvasFont(lFs, fontSpec);
       const leftLines = wrapLines(ctx, parts.leftSide, 480, 3, lSp);
-      drawOutlinedHeadline(ctx, leftLines, 56, leftHeadY, lFs, "#fca5a5", { fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, leftLines, 56, leftHeadY, lFs, "#fca5a5", {
+        fontSpec,
+        textStyle,
+      });
 
       drawPillBadge(ctx, "OPTION B", 745, 138, { pillBg: "#16a34a", pillText: "#fff" }, 0.72, "left", fontSpec);
       const rFs = fitFontSizeToLines(ctx, parts.rightSide, 480, scaleFs(70), 36, 3, fontSpec, textStyle);
@@ -1452,7 +1617,10 @@ export async function generateCustomThumbnailDataUrl({
       const rightHeadY = 138 + Math.round(rSp.badgeHeight * 0.72) + rSp.sectionGap;
       ctx.font = makeCanvasFont(rFs, fontSpec);
       const rightLines = wrapLines(ctx, parts.rightSide, 480, 3, rSp);
-      drawOutlinedHeadline(ctx, rightLines, 745, rightHeadY, rFs, "#fde047", { fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, rightLines, 745, rightHeadY, rFs, "#fde047", {
+        fontSpec,
+        textStyle,
+      });
     }
   } else if (style === "big-stat") {
     drawGridBackground(ctx, dims.width, dims.height, isShort ? 72 : 64);
@@ -1481,8 +1649,19 @@ export async function generateCustomThumbnailDataUrl({
       const headY = statY + Math.round(statFs * 0.96) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 880, 3, sp);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true, fontSpec, textStyle });
-      drawNicheArt(ctx, preset.visualMotif, palette, dims.width / 2, Math.max(1280, headY + lines.length * sp.lineHeight + 210), 1.05);
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, {
+        centered: true,
+        fontSpec,
+        textStyle,
+      });
+      drawNicheArt(
+        ctx,
+        preset.visualMotif,
+        palette,
+        dims.width / 2,
+        Math.max(1280, headY + lines.length * sp.lineHeight + 210),
+        1.05,
+      );
     } else {
       drawPillBadge(ctx, parts.badge, 72, 62, palette, 1.0, "left", fontSpec);
 
@@ -1506,7 +1685,10 @@ export async function generateCustomThumbnailDataUrl({
       const headY = Math.min(410, statY + Math.round(statFs * 0.96) + sp.sectionGap);
       ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 720, 2, sp);
-      drawOutlinedHeadline(ctx, lines, 72, headY, fs, palette.accent2, { fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, lines, 72, headY, fs, palette.accent2, {
+        fontSpec,
+        textStyle,
+      });
       drawNicheArt(ctx, preset.visualMotif, palette, 1015, 325, 0.94);
     }
   } else if (style === "minimal-pro") {
@@ -1538,13 +1720,17 @@ export async function generateCustomThumbnailDataUrl({
         48,
         4,
         fontSpec,
-        textStyle
+        textStyle,
       );
       const sp = computeTextSpacing(fs, fontSpec, textStyle);
       const headY = 340 + Math.round(sp.badgeHeight * 1.3) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 820, 4, sp);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true, fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, {
+        centered: true,
+        fontSpec,
+        textStyle,
+      });
     } else {
       ctx.save();
       ctx.shadowColor = "rgba(0,0,0,0.58)";
@@ -1575,13 +1761,16 @@ export async function generateCustomThumbnailDataUrl({
         44,
         3,
         fontSpec,
-        textStyle
+        textStyle,
       );
       const sp = computeTextSpacing(fs, fontSpec, textStyle);
       const headY = 100 + sp.badgeHeight + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 980, 3, sp);
-      drawOutlinedHeadline(ctx, lines, 120, headY, fs, palette.accent2, { fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, lines, 120, headY, fs, palette.accent2, {
+        fontSpec,
+        textStyle,
+      });
     }
   } else {
     // proof-card (clean studio backdrop + glossy glass card with live shot or niche visual)
@@ -1597,13 +1786,17 @@ export async function generateCustomThumbnailDataUrl({
         48,
         3,
         fontSpec,
-        textStyle
+        textStyle,
       );
       const sp = computeTextSpacing(fs, fontSpec, textStyle);
       const headY = 245 + Math.round(sp.badgeHeight * 1.3) + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 880, 3, sp);
-      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, { centered: true, fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, lines, dims.width / 2, headY, fs, palette.accent2, {
+        centered: true,
+        fontSpec,
+        textStyle,
+      });
 
       if (frameDataUrl) {
         await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
@@ -1642,13 +1835,16 @@ export async function generateCustomThumbnailDataUrl({
         42,
         3,
         fontSpec,
-        textStyle
+        textStyle,
       );
       const sp = computeTextSpacing(fs, fontSpec, textStyle);
       const headY = 64 + sp.badgeHeight + sp.sectionGap;
       ctx.font = makeCanvasFont(fs, fontSpec);
       const lines = wrapLines(ctx, displayHeadline, 690, 3, sp);
-      drawOutlinedHeadline(ctx, lines, 72, headY, fs, palette.accent2, { fontSpec, textStyle });
+      drawOutlinedHeadline(ctx, lines, 72, headY, fs, palette.accent2, {
+        fontSpec,
+        textStyle,
+      });
 
       if (frameDataUrl) {
         await drawEnhancedFrame(ctx, frameDataUrl, (img) => {
@@ -1726,7 +1922,13 @@ export function resizeImageFileToCanvasDataUrl(file, contentKind = "video") {
   });
 }
 
-export function extractSearchTags(title, existingTags = [], contentKind = "video", categoryId = "27", transcriptText = "") {
+export function extractSearchTags(
+  title,
+  existingTags = [],
+  contentKind = "video",
+  categoryId = "27",
+  transcriptText = "",
+) {
   const cleanExisting = (existingTags || [])
     .map((t) => String(t).replace(/^#+/, "").replace(/\s+/g, " ").trim().toLowerCase())
     .filter(Boolean);
@@ -1759,7 +1961,10 @@ export function extractSearchTags(title, existingTags = [], contentKind = "video
   }
   if (titleTokens.length >= 2) {
     const primaryPhrase = `${titleTokens[0]} ${titleTokens[1]}`;
-    suggestions.push(`${primaryPhrase} explained`, `${primaryPhrase} ${String(categoryId) === "26" ? "tutorial" : "guide"}`);
+    suggestions.push(
+      `${primaryPhrase} explained`,
+      `${primaryPhrase} ${String(categoryId) === "26" ? "tutorial" : "guide"}`,
+    );
   }
   for (const w of [...titleTokens, ...topSpoken, ...preset.sampleKeywords]) {
     if (w.length >= 3) suggestions.push(w);
@@ -1790,13 +1995,780 @@ export function suggestSelectableTags({
   const cleanExisting = new Set(
     (existingTags || [])
       .map((t) => String(t).replace(/^#+/, "").replace(/\s+/g, " ").trim().toLowerCase())
-      .filter(Boolean)
+      .filter(Boolean),
   );
   const candidates = extractSearchTags(title, [], contentKind, categoryId, transcriptText);
   return candidates.map((tag) => ({
     tag,
     selected: cleanExisting.has(tag),
   }));
+}
+
+const AUTO_STOP_WORDS = new Set([
+  ...STOP_WORDS,
+  "about",
+  "after",
+  "again",
+  "against",
+  "all",
+  "also",
+  "am",
+  "any",
+  "because",
+  "been",
+  "before",
+  "being",
+  "between",
+  "both",
+  "but",
+  "can",
+  "could",
+  "did",
+  "doing",
+  "during",
+  "each",
+  "few",
+  "further",
+  "had",
+  "has",
+  "have",
+  "having",
+  "he",
+  "her",
+  "here",
+  "hers",
+  "herself",
+  "him",
+  "himself",
+  "his",
+  "i",
+  "if",
+  "just",
+  "know",
+  "let",
+  "lets",
+  "like",
+  "me",
+  "more",
+  "most",
+  "much",
+  "must",
+  "my",
+  "myself",
+  "need",
+  "no",
+  "nor",
+  "not",
+  "now",
+  "off",
+  "once",
+  "only",
+  "other",
+  "our",
+  "ours",
+  "ourselves",
+  "out",
+  "over",
+  "own",
+  "really",
+  "right",
+  "same",
+  "she",
+  "should",
+  "so",
+  "some",
+  "such",
+  "than",
+  "that",
+  "theirs",
+  "them",
+  "themselves",
+  "then",
+  "there",
+  "these",
+  "they",
+  "thing",
+  "things",
+  "think",
+  "this",
+  "those",
+  "through",
+  "too",
+  "under",
+  "until",
+  "up",
+  "very",
+  "want",
+  "was",
+  "we",
+  "well",
+  "were",
+  "what",
+  "whatever",
+  "which",
+  "while",
+  "who",
+  "whom",
+  "why",
+  "will",
+  "would",
+  "you",
+  "your",
+  "yours",
+  "yourself",
+  "actually",
+  "basically",
+  "going",
+  "gonna",
+  "okay",
+  "ok",
+  "yeah",
+  "yes",
+  "hey",
+  "everyone",
+  "welcome",
+  "today",
+  "video",
+  "channel",
+  "like",
+  "subscribe",
+  "comment",
+  "watch",
+  "look",
+  "make",
+  "makes",
+  "making",
+  "made",
+  "get",
+  "gets",
+  "getting",
+  "got",
+  "take",
+  "takes",
+  "see",
+  "sees",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "first",
+  "second",
+  "next",
+  "last",
+  "new",
+]);
+
+const AUTO_KNOWN_ACRONYMS = new Set([
+  "api",
+  "http",
+  "https",
+  "sql",
+  "css",
+  "html",
+  "js",
+  "ts",
+  "ai",
+  "ml",
+  "llm",
+  "gpu",
+  "cpu",
+  "ram",
+  "sdk",
+  "cli",
+  "url",
+  "dns",
+  "tcp",
+  "udp",
+  "rest",
+  "graphql",
+  "jwt",
+  "oauth",
+  "aws",
+  "gcp",
+  "ui",
+  "ux",
+  "ios",
+  "os",
+  "sse",
+  "websocket",
+  "json",
+  "xml",
+  "git",
+  "docker",
+  "kubernetes",
+  "k8s",
+  "node",
+  "react",
+  "python",
+  "java",
+  "saas",
+  "devops",
+  "srt",
+  "mp4",
+  "fps",
+  "rpg",
+  "fps",
+  "sms",
+  "cdn",
+  "vpc",
+  "iam",
+  "rag",
+  "mcp",
+]);
+
+const AUTO_NICHE_KEYWORDS = {
+  28: [
+    "api",
+    "backend",
+    "frontend",
+    "code",
+    "coding",
+    "programming",
+    "program",
+    "developer",
+    "software",
+    "server",
+    "database",
+    "javascript",
+    "typescript",
+    "python",
+    "java",
+    "react",
+    "node",
+    "docker",
+    "kubernetes",
+    "cloud",
+    "ai",
+    "model",
+    "llm",
+    "gpu",
+    "benchmark",
+    "performance",
+    "linux",
+    "git",
+    "http",
+    "websocket",
+    "sse",
+    "server-sent",
+    "polling",
+    "realtime",
+    "real-time",
+    "socket",
+    "streaming",
+    "network",
+    "devops",
+    "system design",
+    "architecture",
+    "microservice",
+    "tech",
+    "technology",
+    "computer",
+    "laptop",
+    "phone",
+    "hardware",
+    "security",
+    "encryption",
+    "data",
+    "sql",
+    "cache",
+    "proxy",
+    "load balancer",
+    "gateway",
+    "latency",
+    "scaling",
+    "deploy",
+    "algorithm",
+    "framework",
+    "library",
+    "runtime",
+    "browser",
+    "memory",
+    "storage",
+    "queue",
+  ],
+  27: [
+    "learn",
+    "lesson",
+    "course",
+    "tutorial",
+    "explain",
+    "explained",
+    "concept",
+    "principle",
+    "theory",
+    "basics",
+    "guide",
+    "education",
+    "study",
+    "exam",
+    "math",
+    "physics",
+    "science",
+    "history",
+    "research",
+    "case study",
+    "understand",
+    "understanding",
+    "fundamentals",
+  ],
+  26: [
+    "how to",
+    "diy",
+    "recipe",
+    "cook",
+    "cooking",
+    "workout",
+    "fitness",
+    "makeup",
+    "fashion",
+    "style",
+    "repair",
+    "install",
+    "setup",
+    "clean",
+    "cleaning",
+    "garden",
+    "budget",
+    "finance",
+    "productivity",
+    "workflow",
+    "morning routine",
+    "home",
+  ],
+  20: [
+    "game",
+    "gaming",
+    "gameplay",
+    "player",
+    "boss",
+    "level",
+    "fps",
+    "rpg",
+    "minecraft",
+    "fortnite",
+    "valorant",
+    "steam",
+    "console",
+    "xbox",
+    "playstation",
+    "nintendo",
+    "speedrun",
+    "quest",
+    "loadout",
+    "esports",
+    "clutch",
+    "multiplayer",
+    "campaign",
+  ],
+  24: [
+    "movie",
+    "film review",
+    "trailer",
+    "reaction",
+    "comedy",
+    "funny",
+    "challenge",
+    "celebrity",
+    "episode",
+    "show",
+    "drama",
+    "entertainment",
+    "sketch",
+    "prank",
+  ],
+  22: [
+    "vlog",
+    "day in the life",
+    "routine",
+    "journey",
+    "personal",
+    "my story",
+    "travel",
+    "family",
+    "friends",
+    "experience",
+    "behind the scenes",
+    "lifestyle",
+  ],
+  1: [
+    "animation",
+    "short film",
+    "cinematic",
+    "filmmaking",
+    "vfx",
+    "motion graphics",
+    "blender",
+    "after effects",
+    "animated",
+  ],
+  10: [
+    "song",
+    "music",
+    "beat",
+    "melody",
+    "guitar",
+    "piano",
+    "vocal",
+    "remix",
+    "album",
+    "track",
+    "chorus",
+    "producer",
+    "sound design",
+    "lyrics",
+    "singing",
+  ],
+};
+
+function autoTokenize(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s+#.-]/g, " ")
+    .split(/\s+/)
+    .map((w) => w.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ""))
+    .filter((w) => w.length >= 3 && !AUTO_STOP_WORDS.has(w) && !/^\d+$/.test(w));
+}
+
+export function detectNicheCategory(text = "") {
+  const lower = ` ${String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")} `;
+  let bestId = "27";
+  let bestScore = 0;
+  for (const [catId, keywords] of Object.entries(AUTO_NICHE_KEYWORDS)) {
+    let score = 0;
+    for (const kw of keywords) {
+      if (kw.includes(" ")) {
+        const matches = lower.split(` ${kw} `).length - 1;
+        score += matches * 2;
+      } else {
+        const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const matches = lower.match(new RegExp(` ${escaped}(?:s|es)? `, "g"));
+        if (matches) score += matches.length;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = catId;
+    }
+  }
+  return bestScore > 0 ? bestId : "27";
+}
+
+function cleanAutoPhrase(raw, maxWords = 4) {
+  const words = String(raw || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s+.#-]/g, " ")
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter((w) => w && !AUTO_STOP_WORDS.has(w) && w.length >= 2)
+    .slice(0, maxWords);
+  return words.join(" ");
+}
+
+function extractComparisonTopic(text = "", maxWords = 3) {
+  const tokens = String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s+.#-]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!tokens.length) return "";
+  const filler = new Set([
+    "compare",
+    "compares",
+    "comparing",
+    "comparison",
+    "difference",
+    "differences",
+    "and",
+    "or",
+    "with",
+    "without",
+    "to",
+    "of",
+    "for",
+    "in",
+    "on",
+    "at",
+    "by",
+    "from",
+    "between",
+    "the",
+    "a",
+    "an",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "this",
+    "that",
+    "it",
+    "its",
+    "we",
+    "i",
+    "you",
+    "they",
+  ]);
+  const isSep = (t) => t === "vs" || t === "vs." || t === "versus";
+  const isBoundary = (t) => AUTO_STOP_WORDS.has(t) || filler.has(t);
+  for (let i = 0; i < tokens.length; i++) {
+    if (!isSep(tokens[i])) continue;
+    const left = [];
+    for (let k = i - 1; k >= 0 && left.length < maxWords; k--) {
+      if (isBoundary(tokens[k]) || isSep(tokens[k])) break;
+      left.unshift(tokens[k]);
+    }
+    if (!left.length) continue;
+    const items = [left.join(" ")];
+    let j = i + 1;
+    while (j < tokens.length && items.length < 3) {
+      const item = [];
+      while (j < tokens.length && item.length < maxWords && !isSep(tokens[j]) && !isBoundary(tokens[j])) {
+        item.push(tokens[j]);
+        j++;
+      }
+      if (!item.length) break;
+      items.push(item.join(" "));
+      if (j < tokens.length && isSep(tokens[j])) {
+        j++;
+        continue;
+      }
+      break;
+    }
+    if (items.length >= 2) return items.join(" vs ");
+  }
+  const skipBefore = new Set(["between", "of", "the", "a", "an"]);
+  for (let i = 0; i < tokens.length; i++) {
+    const isCompareVerb = /^compar/.test(tokens[i]) || tokens[i] === "difference";
+    if (!isCompareVerb) continue;
+    let j = i + 1;
+    while (j < tokens.length && skipBefore.has(tokens[j])) j++;
+    const left = [];
+    while (j < tokens.length && left.length < maxWords && !isBoundary(tokens[j])) {
+      left.push(tokens[j]);
+      j++;
+    }
+    if (tokens[j] === "and" || tokens[j] === "with" || tokens[j] === "to") j++;
+    const right = [];
+    while (j < tokens.length && right.length < maxWords && !isBoundary(tokens[j]) && !isSep(tokens[j])) {
+      right.push(tokens[j]);
+      j++;
+    }
+    if (left.length && right.length) return `${left.join(" ")} vs ${right.join(" ")}`;
+  }
+  return "";
+}
+
+function extractAutoKeyphrases(text = "") {
+  const tokens = autoTokenize(text);
+  if (!tokens.length) return [];
+  const uni = new Map();
+  const bi = new Map();
+  const tri = new Map();
+  const bump = (map, key, idx, weight) => {
+    const cur = map.get(key) || { count: 0, first: idx };
+    cur.count++;
+    cur.first = Math.min(cur.first, idx);
+    map.set(key, cur);
+  };
+  tokens.forEach((tok, idx) => {
+    bump(uni, tok, idx, 1);
+    if (idx + 1 < tokens.length) bump(bi, `${tok} ${tokens[idx + 1]}`, idx, 1);
+    if (idx + 2 < tokens.length) bump(tri, `${tok} ${tokens[idx + 1]} ${tokens[idx + 2]}`, idx, 1);
+  });
+  const candidates = [];
+  for (const [phrase, s] of tri) {
+    candidates.push({
+      phrase,
+      type: 3,
+      score: s.count * 4 + 2 / (1 + s.first / 24),
+    });
+  }
+  for (const [phrase, s] of bi) {
+    candidates.push({
+      phrase,
+      type: 2,
+      score: s.count * 3 + 1.6 / (1 + s.first / 20),
+    });
+  }
+  for (const [phrase, s] of uni) {
+    candidates.push({
+      phrase,
+      type: 1,
+      score: s.count * 1.4 + 0.8 / (1 + s.first / 16),
+    });
+  }
+  candidates.sort((a, b) => b.score - a.score || a.phrase.length - b.phrase.length);
+  const seen = new Set();
+  const out = [];
+  for (const c of candidates) {
+    if (seen.has(c.phrase)) continue;
+    seen.add(c.phrase);
+    out.push(c);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function titleCaseTopic(raw = "") {
+  const minor = new Set([
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "but",
+    "by",
+    "for",
+    "in",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "with",
+    "vs",
+    "via",
+    "from",
+  ]);
+  const words = String(raw || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  return words
+    .map((word, idx) => {
+      const lower = word.toLowerCase();
+      if (lower === "websocket") return "WebSocket";
+      if (lower === "websockets") return "WebSockets";
+      if (lower === "webrtc") return "WebRTC";
+      if (lower === "devops") return "DevOps";
+      if (lower === "javascript") return "JavaScript";
+      if (lower === "typescript") return "TypeScript";
+      if (lower === "graphql") return "GraphQL";
+      if (AUTO_KNOWN_ACRONYMS.has(lower)) return lower.toUpperCase();
+      if (idx > 0 && minor.has(lower)) return lower;
+      if (/\d/.test(lower)) return lower;
+      return lower.charAt(0).toUpperCase() + lower.slice(1);
+    })
+    .join(" ");
+}
+
+function topicFromFileName(fileName = "") {
+  let base = String(fileName || "").replace(/\.[a-z0-9]{2,5}$/i, "");
+  try {
+    base = decodeURIComponent(base);
+  } catch {}
+  base = base.replace(/[_+]+/g, " ").replace(/[-.]+/g, " ").replace(/\s+/g, " ").trim();
+  const noise =
+    /^(?:final|final\d*|copy|copy\d*|edit(?:ed)?|export|render|video|vid|clip|new|untitled|shorts?|reel|reels|v\d+|version\d+|\d{3,4}p|hdr|4k|hd|full|sample|temp|tmp|output|download|screen ?recording|mov|mp4|master|draft|compressed|\d{1,2})$/i;
+  const words = base
+    .split(" ")
+    .map((w) => w.replace(/^\(|\)$/g, "").trim())
+    .filter((w) => w && !noise.test(w));
+  if (!words.length) return "";
+  if (words.length === 1 && words[0].length < 4) return "";
+  // Normalize common "vs" token to lowercase so extraction & capitalization stay consistent
+  return words.map((w) => (/^vs\.?$/i.test(w) ? "vs" : w)).join(" ");
+}
+
+function truncateTitleToLimit(title, limit = 74) {
+  const clean = String(title || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (clean.length <= limit) return clean;
+  const cut = clean.slice(0, limit);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > 28 ? cut.slice(0, lastSpace) : cut).replace(/[\s:;,.!?-]+$/g, "").trim();
+}
+
+export function generateAutoMetadata({
+  fileName = "",
+  transcriptText = "",
+  analysis = null,
+  contentKind = "video",
+} = {}) {
+  const transcript = String(transcriptText || "").trim();
+  const fileRawTopic = topicFromFileName(fileName);
+  const fileTopic = titleCaseTopic(fileRawTopic);
+  const comparison = extractComparisonTopic(transcript, 3) || extractComparisonTopic(fileRawTopic, 3);
+  const keyphrases = extractAutoKeyphrases(transcript);
+  const transcriptTopicRaw = keyphrases[0]?.phrase || "";
+  const transcriptTopic = titleCaseTopic(transcriptTopicRaw);
+  const combinedText = `${fileRawTopic} ${transcript}`;
+  const categoryId = detectNicheCategory(combinedText);
+  const preset = getNichePreset(categoryId);
+
+  let baseTopic = "";
+  let source = "fallback";
+  if (comparison) {
+    baseTopic = titleCaseTopic(comparison);
+    source = "comparison";
+  } else if (fileTopic && transcriptTopic) {
+    const fileWords = new Set(autoTokenize(fileRawTopic));
+    const overlap = autoTokenize(transcriptTopicRaw).some((w) => fileWords.has(w));
+    if (overlap) {
+      baseTopic = fileTopic;
+      source = "filename+transcript";
+    } else {
+      baseTopic = transcriptTopic;
+      source = "transcript";
+    }
+  } else if (fileTopic) {
+    baseTopic = fileTopic;
+    source = "filename";
+  } else if (transcriptTopic) {
+    baseTopic = transcriptTopic;
+    source = "transcript";
+  } else {
+    baseTopic = "Creator Studio Video";
+  }
+
+  const hasHookWord = /(?:explained|guide|tutorial|breakdown|step by step|pro tips|\bvs\b|review)/i.test(baseTopic);
+  const suffixByCategory = {
+    28: "Explained",
+    27: "Explained",
+    26: "Step by Step",
+    20: "Pro Guide",
+    24: "Breakdown",
+    22: "Explained",
+    1: "Visual Breakdown",
+    10: "Session",
+  };
+  let titleCore = baseTopic;
+  if (!hasHookWord) titleCore = `${baseTopic} ${suffixByCategory[categoryId] || "Explained"}`;
+  let title = optimizeTitleHook(titleCore);
+  title = truncateTitleToLimit(title, 74);
+  if (title.length < 12) title = truncateTitleToLimit(`${title} Explained`, 74);
+
+  const resolvedKind = analysis?.recommendedFormat === "short" || contentKind === "short" ? "short" : "video";
+  const opt = generateOptimalMetadata({
+    title,
+    caption: "",
+    tags: [],
+    categoryId,
+    contentKind: resolvedKind,
+    transcriptText: transcript,
+  });
+
+  const badgeMatch = `${fileRawTopic} ${opt.title}`.match(/(?:ep|episode|part)[\s_-]*(\d+)/i);
+  const thumbnailBadge = badgeMatch ? `EP ${badgeMatch[1].padStart(2, "0")}` : preset.defaultBadge;
+
+  return {
+    title: opt.title,
+    caption: opt.caption,
+    tags: opt.tags,
+    categoryId: opt.categoryId,
+    contentKind: resolvedKind,
+    thumbnailHook: opt.thumbnailHook,
+    thumbnailBadge,
+    topic: baseTopic,
+    keywords: keyphrases.slice(0, 6).map((k) => k.phrase),
+    source,
+    nicheName: preset.name,
+  };
 }
 
 export function appendPlaylistsToDescription(caption = "", playlists = []) {
@@ -1852,7 +2824,9 @@ export function generateOptimalMetadata({
   const coreTopic = optimizedTitle.replace(/\s*\|\s*(?:EP|Part)\s*\d+$/i, "").trim();
 
   if (!body) {
-    const spokenSnippet = String(transcriptText || "").trim().slice(0, 180);
+    const spokenSnippet = String(transcriptText || "")
+      .trim()
+      .slice(0, 180);
     body = spokenSnippet
       ? `${coreTopic} — ${spokenSnippet}${transcriptText.length > 180 ? "..." : ""}\n\nKey takeaways:\n• Real-world architecture & practical trade-offs\n• Fast visual walkthrough with zero fluff`
       : `${coreTopic} — clear breakdown in ${contentKind === "short" ? "under 60 seconds" : "plain English"}.\n\nKey takeaways:\n• Core problem & real-world trade-offs\n• Practical implementation patterns`;
@@ -1860,7 +2834,10 @@ export function generateOptimalMetadata({
 
   const normalizedPlaylists = [...(playlists || [])];
   if (playlistUrl && !normalizedPlaylists.some((p) => p?.url === playlistUrl)) {
-    normalizedPlaylists.push({ title: playlistTitle || "Series Playlist", url: playlistUrl });
+    normalizedPlaylists.push({
+      title: playlistTitle || "Series Playlist",
+      url: playlistUrl,
+    });
   }
   body = appendPlaylistsToDescription(body, normalizedPlaylists);
 
@@ -1870,9 +2847,7 @@ export function generateOptimalMetadata({
 
   const hashTokens = [
     ...existingHashtags,
-    ...nextTags
-      .filter((t) => !t.includes(" "))
-      .map((t) => `#${t.replace(/[^a-z0-9]/gi, "")}`),
+    ...nextTags.filter((t) => !t.includes(" ")).map((t) => `#${t.replace(/[^a-z0-9]/gi, "")}`),
   ];
   if (contentKind === "short") hashTokens.unshift("#shorts");
   const uniqueHashes = [...new Set(hashTokens.filter((h) => h.length > 2))].slice(0, 5);
@@ -1894,8 +2869,12 @@ export function evaluateReachScore({
   categoryId = "27",
   thumbnailDataUrl = "",
   playlistUrl = "",
+  playlists = [],
 } = {}) {
   const cleanTitle = String(title || "").trim();
+  const playlistList = Array.isArray(playlists) ? playlists : [];
+  const hasPlaylist =
+    Boolean(playlistUrl) || playlistList.length > 0 || /youtube\.com\/playlist\?list=/i.test(String(caption || ""));
   const checks = [
     {
       label: "Hook-first title (<=75 chars, no #tags or leading EP)",
@@ -1915,7 +2894,7 @@ export function evaluateReachScore({
     },
     {
       label: "Playlist attached in description & upload queue",
-      ok: Boolean(playlistUrl) || /youtube\.com\/playlist\?list=/i.test(String(caption || "")),
+      ok: hasPlaylist,
     },
     {
       label: "5+ targeted search tags added",
@@ -1941,6 +2920,7 @@ export function buildPreUploadActionPlan({
   contentKind = "video",
   playlistUrl = "",
   playlistTitle = "",
+  playlists = [],
   thumbnailDataUrl = "",
   captionSrt = "",
   scheduledAt = "",
@@ -1948,6 +2928,8 @@ export function buildPreUploadActionPlan({
   analysis = null,
 } = {}) {
   const preset = getNichePreset(categoryId);
+  const playlistList = Array.isArray(playlists) ? playlists.filter(Boolean) : [];
+  const playlistCount = playlistList.length || (playlistUrl ? 1 : 0);
   const autoActions = [
     `Set YouTube category to ${categoryId} (${preset.name}) instead of People & Blogs.`,
     "Publish with optimized hook-first title & search tags (<=420 chars).",
@@ -1956,9 +2938,14 @@ export function buildPreUploadActionPlan({
       : `Auto-generate a niche ${contentKind === "short" ? "1080x1920 Short" : "1280x720"} thumbnail before upload if none selected.`,
   ];
 
-  if (playlistUrl) {
+  if (playlistCount > 1) {
+    const names = playlistList.map((p) => p.title || "Series Playlist").join(", ");
     autoActions.push(
-      `Append ${playlistTitle || "Series Playlist"} URL to description & insert video into playlist automatically.`
+      `Append ${playlistCount} playlist links (${names}) to description & insert video into all selected playlists automatically.`,
+    );
+  } else if (playlistCount === 1) {
+    autoActions.push(
+      `Append ${playlistList[0]?.title || playlistTitle || "Series Playlist"} URL to description & insert video into playlist automatically.`,
     );
   }
   if (captionSrt) {
@@ -1966,7 +2953,7 @@ export function buildPreUploadActionPlan({
   }
 
   const recommendations = [];
-  if (!playlistUrl) {
+  if (!playlistCount) {
     recommendations.push("Attach a playlist so viewers binge-watch adjacent episodes.");
   }
 
@@ -1979,7 +2966,7 @@ export function buildPreUploadActionPlan({
     });
     if (clash) {
       recommendations.push(
-        `Space uploads >=24h apart (overlaps within 12h of "${clash.title}") so early impressions do not split.`
+        `Space uploads >=24h apart (overlaps within 12h of "${clash.title}") so early impressions do not split.`,
       );
     }
   }

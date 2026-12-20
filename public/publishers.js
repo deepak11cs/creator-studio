@@ -1,12 +1,38 @@
 import { store } from "./db.js";
 import { isTokenExpired } from "./oauth.js";
 
-export function buildHashtagCaption(caption, tags = [], { playlistUrl = "", playlistTitle = "" } = {}) {
+function normalizePlaylistLinks({ playlistUrl = "", playlistTitle = "", playlists = [] } = {}) {
+  const links = [];
+  const push = (id, title, url) => {
+    const cleanId = String(id || "").trim();
+    const cleanUrl = String(url || "").trim() || (cleanId ? `https://www.youtube.com/playlist?list=${cleanId}` : "");
+    if (!cleanUrl) return;
+    if (links.some((l) => l.url === cleanUrl)) return;
+    links.push({
+      id: cleanId,
+      title: String(title || "Series Playlist").trim() || "Series Playlist",
+      url: cleanUrl,
+    });
+  };
+  for (const pl of playlists || []) {
+    if (typeof pl === "string") push(extractPlaylistId(pl) || pl, "", "");
+    else if (pl) push(pl.id, pl.title, pl.url);
+  }
+  if (playlistUrl || playlistTitle) push("", playlistTitle, playlistUrl);
+  return links;
+}
+
+export function buildHashtagCaption(caption, tags = [], { playlistUrl = "", playlistTitle = "", playlists = [] } = {}) {
   let body = String(caption || "").trim();
-  const resolvedPlaylistUrl = String(playlistUrl || "").trim();
-  if (resolvedPlaylistUrl && !body.includes(resolvedPlaylistUrl)) {
-    const label = playlistTitle ? `${playlistTitle}` : "Series Playlist";
-    const block = `Watch the full playlist:\n• ${label}: ${resolvedPlaylistUrl}`;
+  const links = normalizePlaylistLinks({
+    playlistUrl,
+    playlistTitle,
+    playlists,
+  });
+  const missing = links.filter((pl) => !body.includes(pl.url));
+  if (missing.length) {
+    const header = links.length > 1 ? "Watch the full playlists:" : "Watch the full playlist:";
+    const block = `${header}\n${missing.map((pl) => `• ${pl.title}: ${pl.url}`).join("\n")}`;
     body = body ? `${body}\n\n${block}` : block;
   }
 
@@ -17,7 +43,7 @@ export function buildHashtagCaption(caption, tags = [], { playlistUrl = "", play
         .map((t) => String(t).trim().replace(/^#+/, "").replace(/\s+/g, ""))
         .filter((t) => t.length >= 2)
         .map((t) => `#${t}`)
-        .filter((h) => !lowerBody.includes(h.toLowerCase()))
+        .filter((h) => !lowerBody.includes(h.toLowerCase())),
     ),
   ].slice(0, 5);
 
@@ -26,19 +52,43 @@ export function buildHashtagCaption(caption, tags = [], { playlistUrl = "", play
   return `${body}\n\n${cleanTags.join(" ")}`;
 }
 
+export function collectPostPlaylistIds(post = {}) {
+  const ids = [];
+  const push = (raw) => {
+    const token = String(raw || "").trim();
+    if (!token) return;
+    const id = extractPlaylistId(token) || token;
+    if (id && !ids.includes(id)) ids.push(id);
+  };
+  for (const id of post.playlistIds || []) push(id);
+  for (const pl of post.playlists || []) push(typeof pl === "string" ? pl : pl?.id || pl?.url);
+  push(post.playlistId);
+  push(post.playlistUrl);
+  return ids;
+}
+
 export function buildYouTubeMetadata(post, useNativePublishAt) {
   const schedMs = new Date(post.scheduledAt).getTime();
   const futureSchedule = useNativePublishAt && schedMs > Date.now() + 60_000;
-  const playlistUrl =
-    post.playlistUrl ||
-    (post.playlistId ? `https://www.youtube.com/playlist?list=${post.playlistId}` : "");
+  const playlistIds = collectPostPlaylistIds(post);
+  const playlists =
+    Array.isArray(post.playlists) && post.playlists.length
+      ? post.playlists
+      : playlistIds.map((id, idx) => ({
+          id,
+          title: idx === 0 ? post.playlistTitle || "Series Playlist" : "Series Playlist",
+          url: `https://www.youtube.com/playlist?list=${id}`,
+        }));
+  const legacyUrl =
+    post.playlistUrl || (post.playlistId ? `https://www.youtube.com/playlist?list=${post.playlistId}` : "");
 
   return {
     snippet: {
       title: post.title,
       description: buildHashtagCaption(post.caption, post.tags, {
-        playlistUrl,
+        playlistUrl: legacyUrl,
         playlistTitle: post.playlistTitle || "",
+        playlists,
       }),
       tags: (post.tags || []).map((t) => String(t).replace(/^#+/, "").trim()).filter(Boolean),
       categoryId: String(post.categoryId || "27"),
@@ -71,7 +121,7 @@ async function waitForVideoProcessing(videoId, accessToken, maxAttempts = 5) {
     try {
       const res = await fetch(
         `https://www.googleapis.com/youtube/v3/videos?part=processingDetails&id=${encodeURIComponent(videoId)}`,
-        { headers: { Authorization: `Bearer ${accessToken}` } }
+        { headers: { Authorization: `Bearer ${accessToken}` } },
       );
       if (res.ok) {
         const data = await res.json();
@@ -104,7 +154,7 @@ async function uploadYouTubeThumbnail(videoId, thumbnailDataUrl, accessToken, { 
           "Content-Type": parsed.mime,
         },
         body: parsed.blob,
-      }
+      },
     );
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -142,7 +192,10 @@ async function addVideoToYouTubePlaylist(videoId, playlistId, accessToken) {
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      return { ok: false, warning: errData?.error?.message || `Playlist add HTTP ${res.status}` };
+      return {
+        ok: false,
+        warning: errData?.error?.message || `Playlist add HTTP ${res.status}`,
+      };
     }
     return { ok: true, warning: "" };
   } catch (err) {
@@ -182,7 +235,10 @@ async function uploadYouTubeCaption(videoId, captionSrt, accessToken, language =
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      return { ok: false, warning: `Caption upload skipped: ${errData?.error?.message || `HTTP ${res.status}`}` };
+      return {
+        ok: false,
+        warning: `Caption upload skipped: ${errData?.error?.message || `HTTP ${res.status}`}`,
+      };
     }
     return { ok: true, warning: "" };
   } catch (err) {
@@ -236,11 +292,9 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
   if (!account.active) throw new Error("Channel is paused");
 
   if (account.authMode === "oauth" && account.canPublish === false) {
-    const missing = (account.missingPermissions || [])
-      .map((m) => m.label || m.scope)
-      .join(", ");
+    const missing = (account.missingPermissions || []).map((m) => m.label || m.scope).join(", ");
     throw new Error(
-      `Missing required permission(s) for ${account.handle}: ${missing || "publish permission"}. Re-authorize this channel in Accounts.`
+      `Missing required permission(s) for ${account.handle}: ${missing || "publish permission"}. Re-authorize this channel in Accounts.`,
     );
   }
   if (isTokenExpired(account)) {
@@ -263,7 +317,7 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
         "X-Upload-Content-Type": mimeType,
       },
       body: JSON.stringify(metadata),
-    }
+    },
   );
   if (!initRes.ok) {
     const errText = await initRes.text();
@@ -282,12 +336,10 @@ export async function publishTarget(post, target, { useNativeYouTubeSchedule = f
     throw new Error(uploaded?.error?.message || "YouTube video upload failed");
   }
 
-  const targetPlaylistId =
-    String(post.playlistId || "").trim() || extractPlaylistId(post.playlistUrl);
   const warnings = await postUploadAssets({
     videoId: uploaded.id,
     thumbnailDataUrl: post.thumbnailDataUrl || "",
-    playlistIds: targetPlaylistId ? [targetPlaylistId] : [],
+    playlistIds: collectPostPlaylistIds(post),
     captionSrt: post.captionSrt || "",
     accessToken: account.accessToken,
     waitForProcessing: true,

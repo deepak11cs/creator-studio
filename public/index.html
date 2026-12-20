@@ -52,7 +52,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.28.0",
+          "softwareVersion": "0.29.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -206,15 +206,55 @@
         <form id="compose-form" class="panel-card form-grid">
           <input type="hidden" id="edit-post-id" />
 
+          <div id="auto-meta-status" class="field full auto-meta-banner" role="status" aria-live="polite">Local AI auto-decides title, description, tags, category &amp; thumbnail from your video — no metadata typing needed.</div>
+
+          <div class="field full">
+            <label>Step 1 — Upload Video File (stored on-device) or Paste Public Video URL</label>
+            <div class="media-box">
+              <div class="media-upload-row">
+                <input id="media-file-input" type="file" accept="video/*" />
+                <span id="upload-status" class="muted"></span>
+              </div>
+              <div id="media-preview" class="media-preview hidden"></div>
+              <input id="post-media-asset-id" type="hidden" />
+              <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video URL" />
+
+              <div id="ai-analyzer-box" class="ai-box hidden">
+                <div class="targets-header">
+                  <strong>On-Device Video, Voice &amp; AI Analyzer</strong>
+                  <span id="ai-status-pill" class="pill">Ready</span>
+                </div>
+                <div id="ai-estimate-line" class="muted" style="font-size:0.78rem"></div>
+                <label class="inline-check" style="margin:2px 0;font-size:0.78rem">
+                  <input id="auto-srt-toggle" type="checkbox" checked />
+                  <span>Auto-generate local transcript &amp; <code>.srt</code> captions when video is attached</span>
+                </label>
+                <div class="media-upload-row">
+                  <button id="analyze-video-btn" class="btn btn-primary btn-xs" type="button">Analyze Voice &amp; Frames (Fast)</button>
+                  <button id="transcribe-ai-btn" class="btn btn-secondary btn-xs" type="button">Run Whisper AI Transcript + .SRT</button>
+                  <button id="apply-analysis-btn" class="btn btn-primary btn-xs hidden" type="button">Apply AI Fixes</button>
+                  <button id="download-srt-btn" class="btn btn-ghost btn-xs hidden" type="button">Download .SRT</button>
+                </div>
+                <div id="ai-metrics-grid" class="ai-metrics-row hidden"></div>
+                <ul id="ai-suggestions-list" class="plan-list hidden"></ul>
+                <details id="ai-captions-details" class="hidden" style="margin-top:4px">
+                  <summary style="cursor:pointer;font-size:0.8rem;font-weight:600">Generated Local Transcript &amp; Captions (.srt) — uploads automatically with video</summary>
+                  <textarea id="post-transcript-view" rows="2" readonly style="margin-top:6px;font-size:0.78rem" placeholder="Auto-generated plain transcript..."></textarea>
+                  <textarea id="post-caption-srt" rows="4" style="margin-top:6px;font-size:0.78rem" placeholder="SRT captions appear here..."></textarea>
+                </details>
+              </div>
+            </div>
+          </div>
+
           <div class="field full">
             <div class="targets-header">
-              <label for="post-title">Video Title *</label>
+              <label for="post-title">Video Title <span class="muted" style="font-weight:500">(auto-decided — edit only if you want)</span></label>
               <div class="badges">
                 <button id="optimize-reach-btn" class="btn btn-primary btn-xs" type="button">Optimize Metadata &amp; Reach</button>
                 <span id="title-counter" class="muted">0 / 100 YT</span>
               </div>
             </div>
-            <input id="post-title" type="text" required placeholder="Hook-first title (e.g. Why Round Robin Fails | EP 18)" />
+            <input id="post-title" type="text" placeholder="Auto-generated hook-first title from your video" />
           </div>
 
           <div class="field full">
@@ -222,7 +262,7 @@
               <label for="post-caption">Description</label>
               <span id="caption-counter" class="muted">0 / 5000 YT</span>
             </div>
-            <textarea id="post-caption" rows="5" placeholder="Hook, bullet takeaways, playlist link, question for comments, and #hashtags..."></textarea>
+            <textarea id="post-caption" rows="5" placeholder="Auto-generated hook, takeaways, playlist links, CTA &amp; hashtags..."></textarea>
             <div class="template-bar">
               <select id="template-select" aria-label="Description templates">
                 <option value="">Insert saved description/tag template...</option>
@@ -233,63 +273,82 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="post-kind">Content Format</label>
-            <select id="post-kind">
-              <option value="video">YouTube Video</option>
-              <option value="short">YouTube Short (&lt;=58s)</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="post-category">YouTube Category</label>
-            <select id="post-category">
-              <option value="27" selected>Education (Recommended)</option>
-              <option value="28">Science &amp; Technology</option>
-              <option value="26">Howto &amp; Style</option>
-              <option value="24">Entertainment</option>
-              <option value="22">People &amp; Blogs</option>
-              <option value="20">Gaming</option>
-              <option value="1">Film &amp; Animation</option>
-              <option value="10">Music</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <label for="post-visibility">YouTube Visibility</label>
-            <select id="post-visibility">
-              <option value="public">Public</option>
-              <option value="unlisted">Unlisted</option>
-              <option value="private">Private</option>
-            </select>
-          </div>
-
-          <div class="field">
-            <div class="targets-header">
-              <label for="post-playlist">Attach Playlist</label>
-              <button id="load-playlists-btn" class="btn btn-ghost btn-xs" type="button">Load My Playlists</button>
-            </div>
-            <select id="post-playlist">
-              <option value="">No playlist selected</option>
-            </select>
-          </div>
-
-          <div class="field full">
-            <label for="post-playlist-url">Or Paste Playlist URL / ID (auto-attached to description &amp; playlist)</label>
-            <input id="post-playlist-url" type="text" placeholder="https://www.youtube.com/playlist?list=PL..." />
-          </div>
-
           <div class="field full">
             <div class="targets-header">
-              <label for="post-tags">Search Tags (comma-separated)</label>
+              <label>Attach Playlists (multi-select, optional)</label>
               <div class="badges">
-                <button id="add-all-tags-btn" class="btn btn-ghost btn-xs hidden" type="button">Add All Suggested</button>
-                <span id="hashtag-counter" class="muted">0 tags</span>
+                <button id="load-playlists-btn" class="btn btn-ghost btn-xs" type="button">Load My Playlists</button>
+                <button id="new-playlist-toggle-btn" class="btn btn-secondary btn-xs" type="button">+ New Playlist</button>
               </div>
             </div>
-            <input id="post-tags" type="text" placeholder="system design, api gateway, backend engineering" />
-            <div id="post-suggested-tags" class="tag-suggest-wrap hidden" aria-label="Suggested search tags"></div>
+            <div id="post-playlist-picker" class="target-grid playlist-grid"></div>
+            <div id="post-playlist-summary" class="muted playlist-summary">Select one or more playlists (optional) — attached automatically on upload.</div>
+            <div id="new-playlist-form" class="new-playlist-form hidden">
+              <div class="new-playlist-row">
+                <input id="new-playlist-title" type="text" placeholder="New playlist name (e.g. System Design Series)" />
+                <select id="new-playlist-privacy" aria-label="New playlist visibility">
+                  <option value="public">Public</option>
+                  <option value="unlisted">Unlisted</option>
+                  <option value="private">Private</option>
+                </select>
+              </div>
+              <div class="new-playlist-actions">
+                <button id="create-playlist-btn" class="btn btn-primary btn-xs" type="button">Create Playlist on YouTube</button>
+                <button id="cancel-new-playlist-btn" class="btn btn-ghost btn-xs" type="button">Cancel</button>
+              </div>
+              <small class="muted">Creates the playlist on your connected YouTube channel and selects it here.</small>
+            </div>
+            <label for="post-playlist-url" class="playlist-url-label">Or paste one or more playlist URLs / IDs (comma or new-line separated)</label>
+            <input id="post-playlist-url" type="text" placeholder="https://www.youtube.com/playlist?list=PL..., PLanotherId" />
           </div>
+
+          <details class="field full optional-meta-details">
+            <summary>Advanced metadata &amp; search tags (auto-decided by local AI — edit only if needed)</summary>
+            <div class="form-grid compact">
+              <div class="field">
+                <label for="post-kind">Content Format</label>
+                <select id="post-kind">
+                  <option value="video">YouTube Video</option>
+                  <option value="short">YouTube Short (&lt;=58s)</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="post-category">YouTube Category</label>
+                <select id="post-category">
+                  <option value="27" selected>Education (Recommended)</option>
+                  <option value="28">Science &amp; Technology</option>
+                  <option value="26">Howto &amp; Style</option>
+                  <option value="24">Entertainment</option>
+                  <option value="22">People &amp; Blogs</option>
+                  <option value="20">Gaming</option>
+                  <option value="1">Film &amp; Animation</option>
+                  <option value="10">Music</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="post-visibility">YouTube Visibility</label>
+                <select id="post-visibility">
+                  <option value="public">Public</option>
+                  <option value="unlisted">Unlisted</option>
+                  <option value="private">Private</option>
+                </select>
+              </div>
+
+              <div class="field full">
+                <div class="targets-header">
+                  <label for="post-tags">Search Tags (comma-separated)</label>
+                  <div class="badges">
+                    <button id="add-all-tags-btn" class="btn btn-ghost btn-xs hidden" type="button">Add All Suggested</button>
+                    <span id="hashtag-counter" class="muted">0 tags</span>
+                  </div>
+                </div>
+                <input id="post-tags" type="text" placeholder="Auto-generated search tags" />
+                <div id="post-suggested-tags" class="tag-suggest-wrap hidden" aria-label="Suggested search tags"></div>
+              </div>
+            </div>
+          </details>
 
           <div class="field full">
             <div class="targets-header">
@@ -404,44 +463,6 @@
                 </div>
               </div>
               <small id="thumb-safe-hint" class="muted">Shorts use 1080×1920 (9:16); Videos use 1280×720 (16:9). Overlay-safe zones enforced.</small>
-            </div>
-          </div>
-
-          <div class="field full">
-            <label>Video File (stored on-device) or Public Video URL</label>
-            <div class="media-box">
-              <div class="media-upload-row">
-                <input id="media-file-input" type="file" accept="video/*" />
-                <span id="upload-status" class="muted"></span>
-              </div>
-              <div id="media-preview" class="media-preview hidden"></div>
-              <input id="post-media-asset-id" type="hidden" />
-              <input id="post-media-url" type="url" placeholder="Or paste public HTTPS video URL" />
-
-              <div id="ai-analyzer-box" class="ai-box hidden">
-                <div class="targets-header">
-                  <strong>On-Device Video, Voice &amp; AI Analyzer</strong>
-                  <span id="ai-status-pill" class="pill">Ready</span>
-                </div>
-                <div id="ai-estimate-line" class="muted" style="font-size:0.78rem"></div>
-                <label class="inline-check" style="margin:2px 0;font-size:0.78rem">
-                  <input id="auto-srt-toggle" type="checkbox" checked />
-                  <span>Auto-generate local transcript &amp; <code>.srt</code> captions when video is attached</span>
-                </label>
-                <div class="media-upload-row">
-                  <button id="analyze-video-btn" class="btn btn-primary btn-xs" type="button">Analyze Voice &amp; Frames (Fast)</button>
-                  <button id="transcribe-ai-btn" class="btn btn-secondary btn-xs" type="button">Run Whisper AI Transcript + .SRT</button>
-                  <button id="apply-analysis-btn" class="btn btn-primary btn-xs hidden" type="button">Apply AI Fixes</button>
-                  <button id="download-srt-btn" class="btn btn-ghost btn-xs hidden" type="button">Download .SRT</button>
-                </div>
-                <div id="ai-metrics-grid" class="ai-metrics-row hidden"></div>
-                <ul id="ai-suggestions-list" class="plan-list hidden"></ul>
-                <details id="ai-captions-details" class="hidden" style="margin-top:4px">
-                  <summary style="cursor:pointer;font-size:0.8rem;font-weight:600">Generated Local Transcript &amp; Captions (.srt) — uploads automatically with video</summary>
-                  <textarea id="post-transcript-view" rows="2" readonly style="margin-top:6px;font-size:0.78rem" placeholder="Auto-generated plain transcript..."></textarea>
-                  <textarea id="post-caption-srt" rows="4" style="margin-top:6px;font-size:0.78rem" placeholder="SRT captions appear here..."></textarea>
-                </details>
-              </div>
             </div>
           </div>
 
@@ -580,7 +601,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.28.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.29.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>

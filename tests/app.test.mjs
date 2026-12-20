@@ -5,21 +5,19 @@ import path from "node:path";
 
 import {
   normalizeAccountInput,
+  normalizePostPlaylistSelection,
   buildScheduledPostRecord,
   sanitizeAccountView,
   sanitizeAccountsForExport,
   postsToCsv,
   findOverdueScheduledPosts,
 } from "../public/db.js";
-import {
-  buildOAuthPopupUrl,
-  evaluatePermissions,
-  isTokenExpired,
-} from "../public/oauth.js";
+import { buildOAuthPopupUrl, evaluatePermissions, isTokenExpired } from "../public/oauth.js";
 import { buildYouTubeMetadata, buildHashtagCaption } from "../public/publishers.js";
 import { isValidAdSenseClient, isValidAdSlot } from "../public/ads.js";
 import {
   aggregateAudienceMetrics,
+  buildPlaylistInsertPayload,
   buildSevenDayCadence,
   buildTopContentSeries,
   fetchYouTubeVideosPage,
@@ -29,11 +27,7 @@ import {
   mergeVideoItems,
   paginateList,
 } from "../public/metrics.js";
-import {
-  renderCadenceBarChart,
-  renderDonutStatusChart,
-  renderHorizontalBarList,
-} from "../public/charts.js";
+import { renderCadenceBarChart, renderDonutStatusChart, renderHorizontalBarList } from "../public/charts.js";
 import {
   THUMBNAIL_FONTS,
   THUMBNAIL_STYLES,
@@ -44,8 +38,10 @@ import {
   appendPlaylistsToDescription,
   buildPreUploadActionPlan,
   computeTextSpacing,
+  detectNicheCategory,
   evaluateReachScore,
   extractThumbnailPunchline,
+  generateAutoMetadata,
   generateOptimalMetadata,
   generateThumbnailVariations,
   getNichePreset,
@@ -77,7 +73,7 @@ test("supports unlimited YouTube channel normalization", () => {
       normalizeAccountInput({
         platform: "youtube",
         handle: `creator_${i}`,
-      })
+      }),
     );
   }
   assert.equal(channels.length, 30);
@@ -102,13 +98,13 @@ test("builds multi-channel scheduled post targeting all selected YouTube channel
       scheduledAt: "2030-05-01T10:00:00.000Z",
       accountIds: ["acc-yt1", "acc-yt2", "acc-yt3"],
     },
-    accounts
+    accounts,
   );
 
   assert.equal(post.targets.length, 3);
   assert.deepEqual(
     post.targets.map((t) => t.accountHandle),
-    ["yt_main", "yt_shorts", "yt_clips"]
+    ["yt_main", "yt_shorts", "yt_clips"],
   );
   assert.ok(post.targets.every((t) => t.status === "scheduled"));
 });
@@ -123,7 +119,7 @@ test("builds YouTube native publishAt metadata for future scheduled uploads", ()
       visibility: "public",
       scheduledAt: futureIso,
     },
-    true
+    true,
   );
 
   assert.equal(meta.status.privacyStatus, "private");
@@ -145,28 +141,19 @@ test("builds Google OAuth URL for YouTube without client_secret", () => {
   assert.match(ytUrl, /response_type=token/);
 
   const defaultYtUrl = buildOAuthPopupUrl("youtube", {}, "https://deepak11cs.github.io/creator-studio");
-  assert.match(
-    defaultYtUrl,
-    /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/
-  );
+  assert.match(defaultYtUrl, /463401205634-2o8qbkbept8njdhqs4h7ijdttco5bio4\.apps\.googleusercontent\.com/);
 
-  const reconnectUrl = buildOAuthPopupUrl(
-    "youtube",
-    {},
-    "https://deepak11cs.github.io/creator-studio",
-    { reconnect: true }
-  );
+  const reconnectUrl = buildOAuthPopupUrl("youtube", {}, "https://deepak11cs.github.io/creator-studio", {
+    reconnect: true,
+  });
   assert.match(reconnectUrl, /prompt=select_account(&|$)/);
 
   assert.throws(() => buildOAuthPopupUrl("instagram", {}, "https://studio.example.com"));
 
-  assert.equal(
-    isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() - 1000).toISOString() }),
-    true
-  );
+  assert.equal(isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() - 1000).toISOString() }), true);
   assert.equal(
     isTokenExpired({ authMode: "oauth", tokenExpiresAt: new Date(Date.now() + 300_000).toISOString() }),
-    false
+    false,
   );
 });
 
@@ -182,9 +169,7 @@ test("validates PWA manifest, service worker, icons, and Play Store assetlinks.j
     assert.ok(stat.size > 1000, `${icon} should be non-empty PNG`);
   }
 
-  const assetlinks = JSON.parse(
-    fs.readFileSync(path.join(publicDir, ".well-known", "assetlinks.json"), "utf8")
-  );
+  const assetlinks = JSON.parse(fs.readFileSync(path.join(publicDir, ".well-known", "assetlinks.json"), "utf8"));
   assert.equal(assetlinks[0].target.namespace, "android_app");
   assert.ok(fs.existsSync(path.join(publicDir, "sw.js")));
   assert.ok(fs.existsSync(path.join(publicDir, "oauth-callback.html")));
@@ -220,7 +205,7 @@ test("exports multi-channel schedule CSV and validates Google AdSense IDs", () =
       scheduledAt: "2030-05-01T10:00:00.000Z",
       accountIds: ["a1", "a2"],
     },
-    accounts
+    accounts,
   );
   const csv = postsToCsv([post]);
   const lines = csv.split("\n");
@@ -234,9 +219,7 @@ test("exports multi-channel schedule CSV and validates Google AdSense IDs", () =
 });
 
 test("evaluates YouTube required permissions and flags missing scopes", () => {
-  const ytPartial = evaluatePermissions("youtube", [
-    "https://www.googleapis.com/auth/youtube.readonly",
-  ]);
+  const ytPartial = evaluatePermissions("youtube", ["https://www.googleapis.com/auth/youtube.readonly"]);
   assert.equal(ytPartial.ok, false);
   assert.equal(ytPartial.canPublish, false);
   assert.equal(ytPartial.missing.length, 2);
@@ -276,7 +259,15 @@ test("filters YouTube metrics by selected channel, paginates, and renders SVG ch
       title: "Post A",
       scheduledAt: todayIso,
       targets: [
-        { accountId: "yt1", platform: "youtube", accountHandle: "yt_one", status: "published", scheduledAt: todayIso, publishedAt: todayIso, metrics: { views: 500, likes: 50, comments: 5 } },
+        {
+          accountId: "yt1",
+          platform: "youtube",
+          accountHandle: "yt_one",
+          status: "published",
+          scheduledAt: todayIso,
+          publishedAt: todayIso,
+          metrics: { views: 500, likes: 50, comments: 5 },
+        },
         { accountId: "yt2", platform: "youtube", accountHandle: "yt_two", status: "scheduled", scheduledAt: todayIso },
       ],
     },
@@ -304,7 +295,11 @@ test("filters YouTube metrics by selected channel, paginates, and renders SVG ch
   assert.match(renderCadenceBarChart(cadence), /<svg/);
   assert.match(renderHorizontalBarList([{ label: "Video", value: 100, platform: "youtube" }]), /hbar-fill/);
 
-  const page2 = paginateList(Array.from({ length: 25 }, (_, i) => i + 1), 2, 10);
+  const page2 = paginateList(
+    Array.from({ length: 25 }, (_, i) => i + 1),
+    2,
+    10,
+  );
   assert.equal(page2.page, 2);
   assert.equal(page2.totalPages, 3);
   assert.deepEqual(page2.items, [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]);
@@ -328,8 +323,18 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.28.0");
+  assert.equal(ver.version, "0.29.0");
+  assert.match(ver.cache, /v39$/);
   assert.match(html, /video-optimizer-dialog/);
+  assert.match(html, /id="auto-meta-status"/);
+  assert.match(html, /id="post-playlist-picker"/);
+  assert.match(html, /id="new-playlist-form"/);
+  assert.doesNotMatch(html, /id="post-playlist"/);
+  assert.doesNotMatch(html, /id="post-title"[^>]*required/);
+  assert.ok(
+    html.indexOf('id="media-file-input"') < html.indexOf('id="post-title"'),
+    "video upload should be at the top of the compose form"
+  );
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
   assert.doesNotMatch(oauthSrc, /1516350110436498|4321477984804980|facebook\.com/);
@@ -338,7 +343,7 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
 test("optimizes reach metadata, defaults category to Education (27), and attaches playlists", () => {
   assert.equal(
     optimizeTitleHook("EP -17 | API Gateway Architecture #systemdesign"),
-    "API Gateway Architecture | EP 17"
+    "API Gateway Architecture | EP 17",
   );
 
   const thumbParts = splitTitleForThumbnail("API Gateway Architecture | EP 17", "", "video");
@@ -375,7 +380,7 @@ test("optimizes reach metadata, defaults category to Education (27), and attache
       playlistId: "PLWwzr4wyZrVs",
       scheduledAt: new Date().toISOString(),
     },
-    false
+    false,
   );
   assert.equal(ytMeta.snippet.categoryId, "27");
 
@@ -579,7 +584,10 @@ test("suggests interactive selectable search tags and recommends badge & hook fr
   });
   assert.ok(tags.length >= 6);
   assert.equal(tags.find((t) => t.tag === "api gateway")?.selected, true);
-  assert.equal(tags.some((t) => !t.selected && /load balancer|routing|envoy/i.test(t.tag)), true);
+  assert.equal(
+    tags.some((t) => !t.selected && /load balancer|routing|envoy/i.test(t.tag)),
+    true,
+  );
 
   const analyzedShortRec = recommendThumbnailConfig({
     title: "Consistent Hashing Explained",
@@ -655,7 +663,7 @@ test("fetches channel videos incrementally by pageToken and merges without dupli
     [
       { id: "v2", title: "Video 2", publishedAt: "2026-12-02T00:00:00Z", views: 25 },
       { id: "v1", title: "Video 1", publishedAt: "2026-12-01T00:00:00Z", views: 90 },
-    ]
+    ],
   );
   assert.equal(merged.length, 2);
   assert.equal(merged[0].id, "v2");
@@ -672,7 +680,7 @@ test("fetches channel videos incrementally by pageToken and merges without dupli
           pageInfo: { totalResults: 45 },
           items: [{ snippet: { resourceId: { videoId: "vid_11" } } }],
         }),
-        { status: 200 }
+        { status: 200 },
       );
     }
     return new Response(
@@ -685,7 +693,7 @@ test("fetches channel videos incrementally by pageToken and merges without dupli
           },
         ],
       }),
-      { status: 200 }
+      { status: 200 },
     );
   };
   try {
@@ -774,4 +782,114 @@ test("computes proportional text spacing by font size and parses/builds uploaded
   assert.match(frames[1].url, /i\.ytimg\.com\/vi\/abc123\/mq2\.jpg/);
   assert.match(frames[2].url, /i\.ytimg\.com\/vi\/abc123\/mq3\.jpg/);
   assert.equal(frames[3].isPoster, true);
+});
+
+test("auto-decides optimal metadata on-device from filename, transcript, and niche", () => {
+  const fromFile = generateAutoMetadata({
+    fileName: "api-gateway-vs-load-balancer.mp4",
+  });
+  assert.match(fromFile.title, /API Gateway vs Load Balancer/);
+  assert.equal(fromFile.categoryId, "28");
+  assert.equal(fromFile.source, "comparison");
+  assert.ok(fromFile.tags.length >= 5);
+  assert.ok(fromFile.caption.length > 20);
+  assert.ok(fromFile.thumbnailHook.length > 0);
+  assert.ok(fromFile.thumbnailBadge.length > 0);
+
+  const fromTranscript = generateAutoMetadata({
+    fileName: "recording.mp4",
+    transcriptText:
+      "Today we compare WebSockets vs SSE vs Polling for realtime apps. WebSockets keep a persistent connection while SSE streams events.",
+  });
+  assert.equal(fromTranscript.title, "WebSockets vs SSE vs Polling");
+  assert.equal(fromTranscript.categoryId, "28");
+  assert.equal(fromTranscript.source, "comparison");
+  assert.ok(fromTranscript.topic.includes("WebSockets"));
+  assert.ok(fromTranscript.keywords.length > 0);
+
+  assert.equal(detectNicheCategory("system design api gateway kubernetes"), "28");
+  assert.equal(detectNicheCategory("guitar chords and piano melody song"), "10");
+
+  const fallback = generateAutoMetadata({});
+  assert.match(fallback.title, /Creator Studio Video/);
+  assert.equal(fallback.categoryId, "27");
+  assert.ok(fallback.tags.length >= 5);
+});
+
+test("persists and publishes multiple selected playlists with legacy first-playlist compatibility", () => {
+  const accounts = [normalizeAccountInput({ id: "acc-yt1", handle: "yt_main" })];
+  const playlists = [
+    { id: "PLaaaaaaaa", title: "System Design Series", url: "https://www.youtube.com/playlist?list=PLaaaaaaaa" },
+    { id: "PLbbbbbbbb", title: "Backend Interviews", url: "https://www.youtube.com/playlist?list=PLbbbbbbbb" },
+  ];
+  const post = buildScheduledPostRecord(
+    {
+      title: "Multi Playlist Video",
+      caption: "Hello",
+      tags: ["backend"],
+      playlistIds: ["PLaaaaaaaa", "PLbbbbbbbb"],
+      playlists,
+      scheduledAt: new Date(Date.now() + 3600_000).toISOString(),
+      accountIds: ["acc-yt1"],
+    },
+    accounts,
+  );
+  assert.deepEqual(post.playlistIds, ["PLaaaaaaaa", "PLbbbbbbbb"]);
+  assert.equal(post.playlistId, "PLaaaaaaaa");
+  assert.equal(post.playlistUrl, playlists[0].url);
+  assert.equal(post.playlists.length, 2);
+
+  const meta = buildYouTubeMetadata(post, false);
+  assert.match(meta.snippet.description, /PLaaaaaaaa/);
+  assert.match(meta.snippet.description, /PLbbbbbbbb/);
+  assert.match(meta.snippet.description, /Watch the full playlists:/);
+
+  const normalized = normalizePostPlaylistSelection({
+    playlists: [{ id: "PLbbbbbbbb", title: "Backend Interviews" }],
+    playlistIds: ["PLaaaaaaaa"],
+    playlistUrl: "https://www.youtube.com/playlist?list=PLaaaaaaaa",
+  });
+  assert.equal(normalized.length, 2);
+  assert.ok(normalized.some((p) => p.id === "PLaaaaaaaa"));
+  assert.ok(normalized.some((p) => p.id === "PLbbbbbbbb" && p.title === "Backend Interviews"));
+
+  const multiCaption = buildHashtagCaption("Body", ["one"], { playlists });
+  assert.match(multiCaption, /PLaaaaaaaa/);
+  assert.match(multiCaption, /PLbbbbbbbb/);
+});
+
+test("builds YouTube playlist insert payloads and multi-playlist reach plans", () => {
+  const payload = buildPlaylistInsertPayload({
+    title: "  New Series  ",
+    description: "desc",
+    privacyStatus: "private",
+  });
+  assert.equal(payload.snippet.title, "New Series");
+  assert.equal(payload.snippet.description, "desc");
+  assert.equal(payload.status.privacyStatus, "private");
+  assert.equal(buildPlaylistInsertPayload({ title: "X", privacyStatus: "bogus" }).status.privacyStatus, "public");
+  assert.throws(() => buildPlaylistInsertPayload({ title: "   " }), /title is required/i);
+
+  const playlists = [
+    { id: "PLaaaaaaaa", title: "Series A", url: "https://www.youtube.com/playlist?list=PLaaaaaaaa" },
+    { id: "PLbbbbbbbb", title: "Series B", url: "https://www.youtube.com/playlist?list=PLbbbbbbbb" },
+  ];
+  const plan = buildPreUploadActionPlan({
+    title: "Video",
+    categoryId: "28",
+    playlists,
+  });
+  assert.ok(plan.autoActions.some((line) => /2 playlist links/.test(line)));
+  assert.ok(!plan.recommendations.some((line) => /Attach a playlist/.test(line)));
+
+  const reach = evaluateReachScore({
+    title: "Valid Hook Title Here",
+    caption: "Question?",
+    categoryId: "28",
+    thumbnailDataUrl: "data:image/jpeg;base64,abc",
+    tags: ["a", "b", "c", "d", "e"],
+    playlists,
+  });
+  const playlistCheck = reach.checks.find((c) => /Playlist attached/.test(c.label));
+  assert.equal(playlistCheck.ok, true);
 });

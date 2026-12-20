@@ -9,7 +9,9 @@ function openDb() {
       const db = req.result;
       if (!db.objectStoreNames.contains("accounts")) {
         const acc = db.createObjectStore("accounts", { keyPath: "id" });
-        acc.createIndex("platform_external", ["platform", "externalId"], { unique: true });
+        acc.createIndex("platform_external", ["platform", "externalId"], {
+          unique: true,
+        });
       }
       if (!db.objectStoreNames.contains("posts")) {
         const posts = db.createObjectStore("posts", { keyPath: "id" });
@@ -69,7 +71,7 @@ async function getOrCreateDeviceKey() {
   const key = await crypto.subtle.generateKey(
     { name: "AES-GCM", length: 256 },
     false, // non-extractable key!
-    ["encrypt", "decrypt"]
+    ["encrypt", "decrypt"],
   );
   const wtx = ks.transaction("keys", "readwrite");
   wtx.objectStore("keys").put({ id: "device_aes_key", key });
@@ -110,7 +112,7 @@ async function decryptToken(encObj) {
   const plainBuf = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromBase64(encObj.iv) },
     key,
-    fromBase64(encObj.ct)
+    fromBase64(encObj.ct),
   );
   return new TextDecoder().decode(plainBuf);
 }
@@ -165,6 +167,48 @@ export function sanitizeAccountsForExport(accounts) {
   return (accounts || []).map((a) => sanitizeAccountView(a));
 }
 
+function playlistIdFromRaw(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  try {
+    const url = new URL(s);
+    const id = url.searchParams.get("list");
+    if (id) return id;
+  } catch {}
+  return /^[a-zA-Z0-9_-]{8,64}$/.test(s) ? s : "";
+}
+
+export function normalizePostPlaylistSelection(input = {}) {
+  const out = [];
+  const push = (rawId, title = "", url = "") => {
+    const id = playlistIdFromRaw(rawId) || String(rawId || "").trim();
+    if (!id) return;
+    const existing = out.find((p) => p.id === id);
+    if (existing) {
+      if (!existing.title && title && title !== "Series Playlist") existing.title = String(title);
+      if (url) existing.url = String(url);
+      return;
+    }
+    out.push({
+      id,
+      title: String(title || "Series Playlist").trim() || "Series Playlist",
+      url: String(url || "").trim() || `https://www.youtube.com/playlist?list=${id}`,
+    });
+  };
+  for (const pl of input.playlists || []) {
+    if (typeof pl === "string") push(pl);
+    else if (pl) push(pl.id || pl.url, pl.title, pl.url);
+  }
+  for (const item of input.playlistIds || []) {
+    if (item && typeof item === "object") push(item.id || item.url, item.title, item.url);
+    else push(item);
+  }
+  if (input.playlistId || input.playlistUrl) {
+    push(input.playlistId || input.playlistUrl, input.playlistTitle, input.playlistUrl);
+  }
+  return out;
+}
+
 export function buildScheduledPostRecord(input, accounts) {
   const title = String(input.title || "").trim();
   if (!title) throw new Error("Post title is required");
@@ -175,6 +219,8 @@ export function buildScheduledPostRecord(input, accounts) {
   if (Number.isNaN(scheduledDate.getTime())) throw new Error("Valid schedule date/time is required");
   const scheduledAt = scheduledDate.toISOString();
   const now = new Date().toISOString();
+  const playlists = normalizePostPlaylistSelection(input);
+  const firstPlaylist = playlists[0] || null;
 
   const accMap = new Map(accounts.map((a) => [a.id, a]));
   const targets = accountIds.map((accId) => {
@@ -203,9 +249,11 @@ export function buildScheduledPostRecord(input, accounts) {
     contentKind: input.contentKind || "video",
     visibility: input.visibility || "public",
     categoryId: String(input.categoryId || "27"),
-    playlistId: String(input.playlistId || ""),
-    playlistUrl: String(input.playlistUrl || ""),
-    playlistTitle: String(input.playlistTitle || ""),
+    playlistId: firstPlaylist?.id || "",
+    playlistUrl: firstPlaylist?.url || "",
+    playlistTitle: firstPlaylist?.title || "",
+    playlistIds: playlists.map((p) => p.id),
+    playlists,
     thumbnailDataUrl: String(input.thumbnailDataUrl || ""),
     thumbnailTheme: String(input.thumbnailTheme || "indigo"),
     thumbnailStyle: String(input.thumbnailStyle || "proof-card"),
@@ -245,7 +293,20 @@ export function findOverdueScheduledPosts(posts, nowMs = Date.now(), graceMs = 9
 export function postsToCsv(posts) {
   const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
   const rows = [
-    ["Post ID", "Title", "Format", "Visibility", "Scheduled At", "Platform", "Account", "Status", "Published At", "Remote URL"].map(esc).join(","),
+    [
+      "Post ID",
+      "Title",
+      "Format",
+      "Visibility",
+      "Scheduled At",
+      "Platform",
+      "Account",
+      "Status",
+      "Published At",
+      "Remote URL",
+    ]
+      .map(esc)
+      .join(","),
   ];
   for (const p of posts || []) {
     for (const t of p.targets || []) {
@@ -263,7 +324,7 @@ export function postsToCsv(posts) {
           t.remoteUrl || "",
         ]
           .map(esc)
-          .join(",")
+          .join(","),
       );
     }
   }
@@ -413,18 +474,46 @@ export const store = {
     let targets = existing.targets;
     if (Array.isArray(patch.accountIds) && patch.accountIds.length) {
       const rebuilt = buildScheduledPostRecord(
-        { ...existing, ...patch, scheduledAt: nextSched, accountIds: patch.accountIds },
-        accounts
+        {
+          ...existing,
+          ...patch,
+          scheduledAt: nextSched,
+          accountIds: patch.accountIds,
+        },
+        accounts,
       );
       const publishedMap = new Map(
-        existing.targets.filter((t) => t.status === "published").map((t) => [t.accountId, t])
+        existing.targets.filter((t) => t.status === "published").map((t) => [t.accountId, t]),
       );
       targets = rebuilt.targets.map((t) => publishedMap.get(t.accountId) || t);
     } else if (patch.scheduledAt) {
       targets = existing.targets.map((t) =>
-        t.status === "scheduled" || t.status === "failed" ? { ...t, scheduledAt: nextSched } : t
+        t.status === "scheduled" || t.status === "failed" ? { ...t, scheduledAt: nextSched } : t,
       );
     }
+
+    const nextPlaylists = normalizePostPlaylistSelection({
+      playlists: patch.playlists !== undefined ? patch.playlists : existing.playlists,
+      playlistIds: patch.playlistIds !== undefined ? patch.playlistIds : existing.playlistIds,
+      playlistId:
+        patch.playlistId !== undefined
+          ? patch.playlistId
+          : patch.playlists !== undefined || patch.playlistIds !== undefined
+            ? ""
+            : existing.playlistId,
+      playlistUrl:
+        patch.playlistUrl !== undefined
+          ? patch.playlistUrl
+          : patch.playlists !== undefined || patch.playlistIds !== undefined
+            ? ""
+            : existing.playlistUrl,
+      playlistTitle:
+        patch.playlistTitle !== undefined
+          ? patch.playlistTitle
+          : patch.playlists !== undefined || patch.playlistIds !== undefined
+            ? ""
+            : existing.playlistTitle,
+    });
 
     const updated = {
       ...existing,
@@ -434,14 +523,25 @@ export const store = {
       contentKind: patch.contentKind || existing.contentKind,
       visibility: patch.visibility || existing.visibility,
       categoryId: patch.categoryId !== undefined ? String(patch.categoryId || "27") : existing.categoryId || "27",
-      playlistId: patch.playlistId !== undefined ? String(patch.playlistId || "") : existing.playlistId || "",
-      playlistUrl: patch.playlistUrl !== undefined ? String(patch.playlistUrl || "") : existing.playlistUrl || "",
-      playlistTitle: patch.playlistTitle !== undefined ? String(patch.playlistTitle || "") : existing.playlistTitle || "",
-      thumbnailDataUrl: patch.thumbnailDataUrl !== undefined ? String(patch.thumbnailDataUrl || "") : existing.thumbnailDataUrl || "",
-      thumbnailTheme: patch.thumbnailTheme !== undefined ? String(patch.thumbnailTheme || "indigo") : existing.thumbnailTheme || "indigo",
-      thumbnailStyle: patch.thumbnailStyle !== undefined ? String(patch.thumbnailStyle || "proof-card") : existing.thumbnailStyle || "proof-card",
-      thumbnailHook: patch.thumbnailHook !== undefined ? String(patch.thumbnailHook || "") : existing.thumbnailHook || "",
-      thumbnailBadge: patch.thumbnailBadge !== undefined ? String(patch.thumbnailBadge || "") : existing.thumbnailBadge || "",
+      playlistId: (nextPlaylists[0] && nextPlaylists[0].id) || "",
+      playlistUrl: (nextPlaylists[0] && nextPlaylists[0].url) || "",
+      playlistTitle: (nextPlaylists[0] && nextPlaylists[0].title) || "",
+      playlistIds: nextPlaylists.map((p) => p.id),
+      playlists: nextPlaylists,
+      thumbnailDataUrl:
+        patch.thumbnailDataUrl !== undefined ? String(patch.thumbnailDataUrl || "") : existing.thumbnailDataUrl || "",
+      thumbnailTheme:
+        patch.thumbnailTheme !== undefined
+          ? String(patch.thumbnailTheme || "indigo")
+          : existing.thumbnailTheme || "indigo",
+      thumbnailStyle:
+        patch.thumbnailStyle !== undefined
+          ? String(patch.thumbnailStyle || "proof-card")
+          : existing.thumbnailStyle || "proof-card",
+      thumbnailHook:
+        patch.thumbnailHook !== undefined ? String(patch.thumbnailHook || "") : existing.thumbnailHook || "",
+      thumbnailBadge:
+        patch.thumbnailBadge !== undefined ? String(patch.thumbnailBadge || "") : existing.thumbnailBadge || "",
       captionSrt: patch.captionSrt !== undefined ? String(patch.captionSrt || "") : existing.captionSrt || "",
       mediaAssetId: patch.mediaAssetId !== undefined ? patch.mediaAssetId : existing.mediaAssetId,
       mediaUrl: patch.mediaUrl !== undefined ? patch.mediaUrl : existing.mediaUrl,

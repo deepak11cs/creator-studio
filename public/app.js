@@ -1,15 +1,12 @@
 import { store, sanitizeAccountsForExport, postsToCsv, findOverdueScheduledPosts } from "./db.js";
-import {
-  buildOAuthPopupUrl,
-  completeBrowserOAuth,
-  isTokenExpired,
-} from "./oauth.js";
+import { buildOAuthPopupUrl, completeBrowserOAuth, isTokenExpired } from "./oauth.js";
 import { publishTarget, updateLiveYouTubeVideo, extractPlaylistId } from "./publishers.js";
 import { renderNonInvasiveAd } from "./ads.js";
 import {
   aggregateAudienceMetrics,
   buildSevenDayCadence,
   buildTopContentSeries,
+  createYouTubePlaylist,
   fetchAllChannelPlaylists,
   fetchPlaylistsWithMembership,
   fetchYouTubeVideoCaptionSrt,
@@ -22,15 +19,12 @@ import {
   refreshAllAccountMetrics,
   refreshPublishedPostMetrics,
 } from "./metrics.js";
-import {
-  renderCadenceBarChart,
-  renderDonutStatusChart,
-  renderHorizontalBarList,
-} from "./charts.js";
+import { renderCadenceBarChart, renderDonutStatusChart, renderHorizontalBarList } from "./charts.js";
 import {
   YOUTUBE_CATEGORIES,
   buildPreUploadActionPlan,
   evaluateReachScore,
+  generateAutoMetadata,
   generateCustomThumbnailDataUrl,
   generateOptimalMetadata,
   generateThumbnailVariations,
@@ -51,7 +45,7 @@ import {
   srtToPlainText,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.28.0";
+const APP_VERSION = "0.29.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -74,10 +68,16 @@ const state = {
   schedulerBusy: false,
   previewObjectUrl: null,
   attachedVideoBlob: null,
+  attachedFileName: "",
   lastAnalysis: null,
   selectedFrameUrl: "",
   selectedFrameComposition: null,
   transcriptText: "",
+  composePlaylistIds: new Set(),
+  autoMetaSnapshot: {},
+  composeKindTouched: false,
+  composeCategoryTouched: false,
+  lastAutoMetadata: null,
   notifiedOverdueKey: "",
   opt: {
     videoId: "",
@@ -227,17 +227,12 @@ async function runAutoVideoAndSrtPipeline({
   }
 }
 
-function renderTagSuggestBar({
-  tagsInput,
-  container,
-  addAllBtn,
-  title,
-  categoryId,
-  contentKind,
-  transcriptText,
-}) {
+function renderTagSuggestBar({ tagsInput, container, addAllBtn, title, categoryId, contentKind, transcriptText }) {
   if (!tagsInput || !container) return;
-  const existing = tagsInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const existing = tagsInput.value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const items = suggestSelectableTags({
     title,
     existingTags: existing,
@@ -252,11 +247,14 @@ function renderTagSuggestBar({
     return;
   }
   container.classList.remove("hidden");
-  addAllBtn?.classList.toggle("hidden", items.every((i) => i.selected));
+  addAllBtn?.classList.toggle(
+    "hidden",
+    items.every((i) => i.selected),
+  );
   container.innerHTML = items
     .map(
       (i) =>
-        `<button class="tag-chip ${i.selected ? "selected" : ""}" data-suggest-tag="${escapeHtml(i.tag)}" type="button">${i.selected ? "✓ " : "+ "}${escapeHtml(i.tag)}</button>`
+        `<button class="tag-chip ${i.selected ? "selected" : ""}" data-suggest-tag="${escapeHtml(i.tag)}" type="button">${i.selected ? "✓ " : "+ "}${escapeHtml(i.tag)}</button>`,
     )
     .join("");
 }
@@ -264,7 +262,10 @@ function renderTagSuggestBar({
 function toggleSuggestedTag(tagsInput, rawTag) {
   const tag = String(rawTag || "").trim();
   if (!tag || !tagsInput) return;
-  const cur = tagsInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const cur = tagsInput.value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const lower = tag.toLowerCase();
   const idx = cur.findIndex((t) => t.toLowerCase() === lower);
   if (idx >= 0) cur.splice(idx, 1);
@@ -275,7 +276,10 @@ function toggleSuggestedTag(tagsInput, rawTag) {
 
 function addAllSuggestedTags({ tagsInput, title, categoryId, contentKind, transcriptText }) {
   if (!tagsInput) return;
-  const cur = tagsInput.value.split(",").map((s) => s.trim()).filter(Boolean);
+  const cur = tagsInput.value
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const seen = new Set(cur.map((t) => t.toLowerCase()));
   const items = suggestSelectableTags({
     title,
@@ -377,7 +381,10 @@ function refreshComposeRecommendations(applyDefaults = false) {
 function updateComposeCounters() {
   const titleLen = $("post-title").value.length;
   const captionLen = $("post-caption").value.length;
-  const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+  const tags = $("post-tags")
+    .value.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
   $("title-counter").textContent = `${titleLen} / 100 YT`;
   $("title-counter").style.color = titleLen > 100 ? "var(--err)" : "";
@@ -390,6 +397,94 @@ function updateComposeCounters() {
   syncThumbnailDimensionUi("compose", $("post-kind")?.value || "video");
   refreshComposeRecommendations(false);
   updateReachInspector();
+}
+
+function renderAutoMetaStatus(auto, applied = true) {
+  const el = $("auto-meta-status");
+  if (!el) return;
+  if (!auto || !applied) {
+    el.className = "auto-meta-banner";
+    el.textContent =
+      "Local AI auto-decides title, description, tags, category & thumbnail from your video — no metadata typing needed.";
+    return;
+  }
+  el.className = "auto-meta-banner ready";
+  el.textContent =
+    `✨ Local AI picked “${auto.title}” · ${auto.nicheName} category · ${auto.tags.length} search tags` +
+    (state.transcriptText ? " · transcript analyzed" : auto.source === "fallback" ? "" : " · video analyzed");
+}
+
+function prepareComposeAutoMetadataForNewFile() {
+  const snap = state.autoMetaSnapshot || {};
+  for (const [id, key] of [
+    ["post-title", "title"],
+    ["post-caption", "caption"],
+    ["post-tags", "tags"],
+    ["thumb-hook", "thumbnailHook"],
+    ["thumb-badge", "thumbnailBadge"],
+  ]) {
+    const el = $(id);
+    if (el && snap[key] && el.value === snap[key]) el.value = "";
+  }
+  state.autoMetaSnapshot = {};
+  state.composeKindTouched = false;
+  state.composeCategoryTouched = false;
+  state.lastAutoMetadata = null;
+}
+
+function applyAutoComposeMetadata({ force = false } = {}) {
+  if (!$("post-title") || !$("post-category") || !$("post-kind")) return null;
+  const auto = generateAutoMetadata({
+    fileName: state.attachedFileName || "",
+    transcriptText: state.transcriptText || "",
+    analysis: state.lastAnalysis,
+    contentKind: $("post-kind").value || "video",
+  });
+  state.lastAutoMetadata = auto;
+  const snap = state.autoMetaSnapshot || {};
+  const nextSnap = { ...snap };
+  const setIfAuto = (id, key, value) => {
+    const el = $(id);
+    if (!el) return false;
+    const cur = el.value;
+    const canSet = !cur.trim() || cur === snap[key];
+    if (!canSet) return false;
+    if (cur !== value) el.value = value;
+    nextSnap[key] = value;
+    return true;
+  };
+  let applied = false;
+  if (setIfAuto("post-title", "title", auto.title)) applied = true;
+  if (setIfAuto("post-caption", "caption", auto.caption)) applied = true;
+  if (setIfAuto("post-tags", "tags", auto.tags.join(", "))) applied = true;
+
+  const curCategory = $("post-category").value;
+  if (
+    !state.composeCategoryTouched &&
+    (!curCategory || curCategory === snap.categoryId || curCategory === "27" || curCategory === auto.categoryId)
+  ) {
+    if (curCategory !== auto.categoryId) $("post-category").value = auto.categoryId;
+    nextSnap.categoryId = auto.categoryId;
+    applied = true;
+  }
+  const curKind = $("post-kind").value;
+  if (!state.composeKindTouched && (curKind === snap.contentKind || !snap.contentKind || curKind === "video")) {
+    if (curKind !== auto.contentKind) {
+      $("post-kind").value = auto.contentKind;
+      syncThumbnailDimensionUi("compose", auto.contentKind);
+    }
+    nextSnap.contentKind = auto.contentKind;
+    applied = true;
+  }
+  if (setIfAuto("thumb-hook", "thumbnailHook", auto.thumbnailHook)) applied = true;
+  if (setIfAuto("thumb-badge", "thumbnailBadge", auto.thumbnailBadge)) applied = true;
+  state.autoMetaSnapshot = nextSnap;
+
+  renderNicheGuidance(false);
+  refreshComposeRecommendations(false);
+  updateComposeCounters();
+  renderAutoMetaStatus(auto, applied || force);
+  return auto;
 }
 
 function setThumbnailDataUrl(dataUrl) {
@@ -505,13 +600,14 @@ function renderUploadPlanBox() {
   const autoEl = $("upload-auto-list");
   const recEl = $("upload-rec-list");
   if (!autoEl || !recEl) return;
-  const { playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+  const playlists = getSelectedPlaylists();
   const plan = buildPreUploadActionPlan({
     title: $("post-title").value,
     categoryId: $("post-category").value,
     contentKind: $("post-kind").value,
-    playlistUrl,
-    playlistTitle,
+    playlistUrl: playlists[0]?.url || "",
+    playlistTitle: playlists[0]?.title || "",
+    playlists,
     thumbnailDataUrl: $("post-thumbnail-data").value,
     captionSrt: $("post-caption-srt")?.value || "",
     scheduledAt: $("post-scheduled-at")?.value || "",
@@ -559,12 +655,24 @@ function renderAnalysisOutput(analysis, aiResult = null) {
   const aspect = analysis.height > analysis.width ? "9:16 Vertical" : "16:9 Landscape";
   const cards = [
     { label: "Duration & Frame", val: `${analysis.durationSec}s · ${aspect}` },
-    { label: "Voice Activity", val: `${analysis.voiceCoveragePct}% (Hook: ${analysis.firstVoiceDelaySec ?? "none"}s)` },
-    { label: "Speaking Pace", val: `${aiResult?.realWpm || analysis.estimatedWpm || 0} WPM` },
-    { label: "Audio Loudness", val: `${analysis.rmsDb} dBFS (Gap: ${analysis.maxSilenceGapSec}s)` },
+    {
+      label: "Voice Activity",
+      val: `${analysis.voiceCoveragePct}% (Hook: ${analysis.firstVoiceDelaySec ?? "none"}s)`,
+    },
+    {
+      label: "Speaking Pace",
+      val: `${aiResult?.realWpm || analysis.estimatedWpm || 0} WPM`,
+    },
+    {
+      label: "Audio Loudness",
+      val: `${analysis.rmsDb} dBFS (Gap: ${analysis.maxSilenceGapSec}s)`,
+    },
   ];
   grid.innerHTML = cards
-    .map((c) => `<div class="ai-stat"><span class="muted">${escapeHtml(c.label)}</span><strong>${escapeHtml(c.val)}</strong></div>`)
+    .map(
+      (c) =>
+        `<div class="ai-stat"><span class="muted">${escapeHtml(c.label)}</span><strong>${escapeHtml(c.val)}</strong></div>`,
+    )
     .join("");
   grid.classList.remove("hidden");
 
@@ -573,20 +681,47 @@ function renderAnalysisOutput(analysis, aiResult = null) {
   applyBtn?.classList.remove("hidden");
 }
 
+function parsePlaylistTokens(raw) {
+  return String(raw || "")
+    .split(/[\s,;]+/)
+    .map((s) => s.replace(/^[<("']+|[>)"']+$/g, "").trim())
+    .filter(Boolean);
+}
+
+function getSelectedPlaylists() {
+  const out = [];
+  const push = (id, title = "", url = "", itemCount = 0) => {
+    const cleanId = String(id || "").trim();
+    if (!cleanId || out.some((p) => p.id === cleanId)) return;
+    out.push({
+      id: cleanId,
+      title: String(title || "Series Playlist").trim() || "Series Playlist",
+      url: String(url || "").trim() || `https://www.youtube.com/playlist?list=${cleanId}`,
+      itemCount: Number(itemCount || 0),
+    });
+  };
+  for (const id of state.composePlaylistIds || []) {
+    const match = state.playlists.find((pl) => pl.id === id);
+    if (match) push(match.id, match.title, match.url, match.itemCount);
+    else push(id);
+  }
+  for (const token of parsePlaylistTokens($("post-playlist-url")?.value)) {
+    const id = extractPlaylistId(token) || token;
+    if (!/^[a-zA-Z0-9_-]{8,64}$/.test(id)) continue;
+    const match = state.playlists.find((pl) => pl.id === id);
+    push(id, match?.title || "", match?.url || "", match?.itemCount || 0);
+  }
+  return out;
+}
+
 function getSelectedPlaylistInfo() {
-  const urlOrId = $("post-playlist-url").value.trim() || $("post-playlist").value.trim();
-  const id = extractPlaylistId(urlOrId) || $("post-playlist").value.trim();
-  const match = state.playlists.find((pl) => pl.id === id);
-  const url =
-    urlOrId && urlOrId.includes("http")
-      ? urlOrId
-      : id
-      ? `https://www.youtube.com/playlist?list=${id}`
-      : "";
+  const list = getSelectedPlaylists();
+  const first = list[0];
   return {
-    playlistId: id,
-    playlistUrl: url,
-    playlistTitle: match?.title || "",
+    playlistId: first?.id || "",
+    playlistUrl: first?.url || "",
+    playlistTitle: first?.title || "",
+    playlists: list,
   };
 }
 
@@ -594,38 +729,108 @@ function updateReachInspector() {
   const list = $("reach-checklist");
   const pill = $("reach-score-pill");
   if (!list || !pill) return;
-  const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
-  const { playlistUrl } = getSelectedPlaylistInfo();
+  const tags = $("post-tags")
+    .value.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const playlists = getSelectedPlaylists();
   const result = evaluateReachScore({
     title: $("post-title").value,
     caption: $("post-caption").value,
     tags,
     categoryId: $("post-category").value,
     thumbnailDataUrl: $("post-thumbnail-data").value,
-    playlistUrl,
+    playlistUrl: playlists[0]?.url || "",
+    playlists,
   });
   pill.textContent = `${result.score} / ${result.maxScore} checks (${result.percent}%)`;
   pill.className = `pill ${result.score >= 5 ? "pill-ok" : result.score >= 3 ? "pill-warn" : "pill-err"}`;
-  list.innerHTML = result.checks
-    .map((c) => `<li>${c.ok ? "✅" : "○"} ${escapeHtml(c.label)}</li>`)
-    .join("");
+  list.innerHTML = result.checks.map((c) => `<li>${c.ok ? "✅" : "○"} ${escapeHtml(c.label)}</li>`).join("");
   renderUploadPlanBox();
 }
 
 function renderPlaylistsSelect() {
-  const sel = $("post-playlist");
-  if (!sel) return;
-  const currentId = extractPlaylistId($("post-playlist-url").value) || sel.value;
-  sel.innerHTML =
-    `<option value="">No playlist selected</option>` +
-    state.playlists
-      .map(
-        (pl) =>
-          `<option value="${escapeHtml(pl.id)}">${escapeHtml(pl.title)} (${pl.itemCount})</option>`
-      )
+  const root = $("post-playlist-picker");
+  if (!root) return;
+  const list = state.playlists || [];
+  if (!list.length) {
+    root.innerHTML = `<div class="muted playlist-empty">No playlists loaded yet. Tap Load My Playlists or + New Playlist — or paste playlist URLs below.</div>`;
+  } else {
+    root.innerHTML = list
+      .map((pl) => {
+        const checked = state.composePlaylistIds.has(pl.id);
+        return `
+					<label class="target-option ${checked ? "selected" : ""}">
+						<input type="checkbox" value="${escapeHtml(pl.id)}" ${checked ? "checked" : ""} />
+						<div>
+							<div class="playlist-option-title">${escapeHtml(pl.title)}</div>
+							<div class="muted playlist-option-sub">${Number(pl.itemCount || 0)} videos${pl.accountHandle ? ` · ${escapeHtml(pl.accountHandle)}` : ""}</div>
+						</div>
+					</label>
+				`;
+      })
       .join("");
-  if (currentId && state.playlists.some((pl) => pl.id === currentId)) {
-    sel.value = currentId;
+  }
+  const selected = getSelectedPlaylists();
+  const summary = $("post-playlist-summary");
+  if (summary) {
+    summary.textContent = selected.length
+      ? `${selected.length} playlist${selected.length > 1 ? "s" : ""} selected: ${selected.map((p) => p.title).join(", ")}`
+      : "Select one or more playlists (optional) — attached automatically on upload.";
+  }
+}
+
+function pickPlaylistAccountId() {
+  const youtubeAccounts = state.accounts.filter((a) => a.platform === "youtube");
+  const preferred = [];
+  if (state.activeAccountId && state.activeAccountId !== "all") {
+    preferred.push(state.activeAccountId);
+  }
+  for (const id of state.selectedAccountIds || []) preferred.push(id);
+  for (const acc of youtubeAccounts) preferred.push(acc.id);
+  return preferred.find((id) => youtubeAccounts.some((a) => a.id === id)) || "";
+}
+
+async function handleCreateComposePlaylist() {
+  const titleInput = $("new-playlist-title");
+  const title = titleInput?.value.trim() || "";
+  if (!title) {
+    showToast("Enter a name for the new playlist", true);
+    titleInput?.focus();
+    return;
+  }
+  const accountId = pickPlaylistAccountId();
+  if (!accountId) {
+    return showToast("Connect a YouTube channel first to create a playlist", true);
+  }
+  const btn = $("create-playlist-btn");
+  const oldText = btn?.textContent || "Create on YouTube";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Creating...";
+  }
+  try {
+    const created = await createYouTubePlaylist(accountId, {
+      title,
+      description: "",
+      privacyStatus: $("new-playlist-privacy")?.value || "public",
+    });
+    const existingIdx = state.playlists.findIndex((pl) => pl.id === created.id);
+    if (existingIdx >= 0) state.playlists[existingIdx] = created;
+    else state.playlists.unshift(created);
+    state.composePlaylistIds.add(created.id);
+    if (titleInput) titleInput.value = "";
+    $("new-playlist-form")?.classList.add("hidden");
+    renderPlaylistsSelect();
+    updateReachInspector();
+    showToast(`Created playlist "${created.title}" and selected it`);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = oldText;
+    }
   }
 }
 
@@ -633,12 +838,14 @@ async function loadChannelPlaylists(announce = false) {
   try {
     const list = await fetchAllChannelPlaylists(state.activeAccountId);
     state.playlists = list;
+    const validIds = new Set(list.map((pl) => pl.id));
+    state.composePlaylistIds = new Set([...(state.composePlaylistIds || [])].filter((id) => validIds.has(id)));
     renderPlaylistsSelect();
     if (announce) {
       showToast(
         list.length
           ? `Loaded ${list.length} playlist(s) from connected channel`
-          : "No playlists found on connected active channels"
+          : "No playlists found on connected active channels",
       );
     }
   } catch (err) {
@@ -685,10 +892,7 @@ async function refreshAll() {
   state.posts = posts;
   state.templates = templates;
 
-  if (
-    state.activeAccountId !== "all" &&
-    !state.accounts.some((a) => a.id === state.activeAccountId)
-  ) {
+  if (state.activeAccountId !== "all" && !state.accounts.some((a) => a.id === state.activeAccountId)) {
     state.activeAccountId = "all";
   }
 
@@ -761,7 +965,7 @@ function renderOverdueAlert() {
       count === 1
         ? `Past schedule: "${firstPost.title}" — Reschedule or Post Now`
         : `${count} videos past schedule — Reschedule or Post Now`,
-      true
+      true,
     );
     if ("Notification" in globalThis && Notification.permission === "granted") {
       try {
@@ -780,7 +984,7 @@ function renderActiveAccountSelect() {
   const opts = [
     `<option value="all">All Channels (${state.accounts.length})</option>`,
     ...state.accounts.map(
-      (a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.displayName)} (${escapeHtml(a.handle)})</option>`
+      (a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.displayName)} (${escapeHtml(a.handle)})</option>`,
     ),
   ];
   sel.innerHTML = opts.join("");
@@ -789,9 +993,7 @@ function renderActiveAccountSelect() {
 
 function renderOverviewStats() {
   const scopedAccounts =
-    state.activeAccountId === "all"
-      ? state.accounts
-      : state.accounts.filter((a) => a.id === state.activeAccountId);
+    state.activeAccountId === "all" ? state.accounts : state.accounts.filter((a) => a.id === state.activeAccountId);
   const scopedPosts = filterPostsByAccount(state.posts, state.activeAccountId);
 
   let scheduled = 0;
@@ -855,7 +1057,7 @@ function renderGlobalPermissionAlert() {
       reconnect: true,
       returnTab: state.currentTab || "metrics",
       autoSync: state.currentTab === "metrics",
-    })
+    }),
   );
 }
 
@@ -864,9 +1066,7 @@ function renderTemplatesSelect() {
   const current = sel.value;
   sel.innerHTML =
     `<option value="">Insert saved description/tag template...</option>` +
-    state.templates
-      .map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`)
-      .join("");
+    state.templates.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("");
   if (state.templates.some((t) => t.id === current)) sel.value = current;
   $("delete-template-btn").classList.toggle("hidden", !sel.value);
 }
@@ -878,18 +1078,9 @@ async function initAppServices() {
   await renderNonInvasiveAd($("ad-slot-queue"));
 }
 
-function renderPaginationHtml(
-  scope,
-  page,
-  totalPages,
-  totalItems,
-  { hasMoreRemote = false, totalKnown = 0 } = {}
-) {
+function renderPaginationHtml(scope, page, totalPages, totalItems, { hasMoreRemote = false, totalKnown = 0 } = {}) {
   if (totalPages <= 1 && !hasMoreRemote) return "";
-  const countLabel =
-    totalKnown > totalItems
-      ? `${totalItems} loaded of ${totalKnown}`
-      : `${totalItems} items`;
+  const countLabel = totalKnown > totalItems ? `${totalItems} loaded of ${totalKnown}` : `${totalItems} items`;
   const nextIsRemote = page >= totalPages && hasMoreRemote;
   const nextNav = nextIsRemote ? `${scope}:load-more:${page + 1}` : `${scope}:${page + 1}`;
   const nextLabel = nextIsRemote ? `Load Next ${PAGE_SIZE} ▸` : "Next";
@@ -922,11 +1113,8 @@ function renderQueue() {
         const when = new Date(p.scheduledAt).toLocaleString();
         const targetBadges = p.targets
           .map((t) => {
-            const statClass =
-              t.status === "published" ? "pill-ok" : t.status === "failed" ? "pill-err" : "pill-warn";
-            const link = t.remoteUrl
-              ? ` · <a href="${escapeHtml(t.remoteUrl)}" target="_blank">View</a>`
-              : "";
+            const statClass = t.status === "published" ? "pill-ok" : t.status === "failed" ? "pill-err" : "pill-warn";
+            const link = t.remoteUrl ? ` · <a href="${escapeHtml(t.remoteUrl)}" target="_blank">View</a>` : "";
             const err = t.errorMessage ? ` title="${escapeHtml(t.errorMessage)}"` : "";
             return `<span class="pill pill-yt"${err}>YT ${escapeHtml(t.accountHandle)} · <strong class="${statClass}">${escapeHtml(t.status)}</strong>${link}</span>`;
           })
@@ -934,7 +1122,7 @@ function renderQueue() {
 
         const catLabel = YOUTUBE_CATEGORIES.find((c) => c.id === String(p.categoryId || "27"))?.label || "Education";
         const isOverdue = p.targets.some(
-          (t) => t.status === "scheduled" && new Date(t.scheduledAt).getTime() <= Date.now()
+          (t) => t.status === "scheduled" && new Date(t.scheduledAt).getTime() <= Date.now(),
         );
         const canPublish = p.targets.some((t) => t.status === "scheduled" || t.status === "failed");
         const firstRemoteTarget = p.targets.find((t) => t.remotePostId);
@@ -1003,15 +1191,14 @@ function renderCalendar() {
           .join("")}
       </div>
     </div>
-  `
+  `,
     )
     .join("");
 }
 
 function renderMetrics() {
   const accountId = state.activeAccountId || "all";
-  const scopedAccounts =
-    accountId === "all" ? state.accounts : state.accounts.filter((a) => a.id === accountId);
+  const scopedAccounts = accountId === "all" ? state.accounts : state.accounts.filter((a) => a.id === accountId);
   const activeAccount = accountId === "all" ? null : scopedAccounts[0];
 
   $("metrics-scope-label").textContent = activeAccount
@@ -1170,11 +1357,11 @@ function renderMetrics() {
       (a) =>
         a.active &&
         (Boolean(a.uploadsNextPageToken) ||
-          (!a.uploadsPlaylistId && Number(a.mediaCount || 0) > (a.recentItems || []).length))
+          (!a.uploadsPlaylistId && Number(a.mediaCount || 0) > (a.recentItems || []).length)),
     );
     const totalKnown = Math.max(
       contentRows.length,
-      scopedAccounts.reduce((s, a) => s + Number(a.uploadsTotalCount || a.mediaCount || 0), 0)
+      scopedAccounts.reduce((s, a) => s + Number(a.uploadsTotalCount || a.mediaCount || 0), 0),
     );
     const pagedRows = paginateList(contentRows, state.metricsPage, PAGE_SIZE);
     state.metricsPage = pagedRows.page;
@@ -1194,7 +1381,7 @@ function renderMetrics() {
               </div>
             </div>
           </div>
-        `
+        `,
         )
         .join("") +
       renderPaginationHtml("metrics", pagedRows.page, pagedRows.totalPages, pagedRows.totalItems, {
@@ -1208,7 +1395,7 @@ function renderAccounts() {
   const root = $("accounts-list");
   const q = state.accountSearch.toLowerCase();
   const list = state.accounts.filter(
-    (a) => !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q)
+    (a) => !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q),
   );
 
   if (!list.length) {
@@ -1261,7 +1448,7 @@ function renderTargetPicker() {
   const root = $("target-picker");
   const q = state.targetSearch.toLowerCase();
   const visible = state.accounts.filter(
-    (a) => !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q)
+    (a) => !q || a.handle.toLowerCase().includes(q) || a.displayName.toLowerCase().includes(q),
   );
 
   if (!visible.length) {
@@ -1291,7 +1478,7 @@ function renderTargetPicker() {
 function updateComposePermissionWarning() {
   const box = $("compose-perm-warning");
   const selectedWithMissing = state.accounts.filter(
-    (a) => state.selectedAccountIds.has(a.id) && (a.missingPermissions || []).length > 0
+    (a) => state.selectedAccountIds.has(a.id) && (a.missingPermissions || []).length > 0,
   );
   if (!selectedWithMissing.length) {
     box.innerHTML = "";
@@ -1319,21 +1506,29 @@ async function loadPostIntoCompose(postId, asDuplicate = false, { reschedule = f
   $("compose-heading").textContent = asDuplicate
     ? "Duplicate & Schedule Video"
     : reschedule
-    ? "Reschedule Overdue Video"
-    : "Edit Scheduled Video";
+      ? "Reschedule Overdue Video"
+      : "Edit Scheduled Video";
   $("compose-reset-btn").classList.remove("hidden");
   $("save-schedule-btn").textContent = asDuplicate
     ? "Schedule Video"
     : reschedule
-    ? "Save New Schedule"
-    : "Save Changes";
+      ? "Save New Schedule"
+      : "Save Changes";
   $("post-title").value = asDuplicate ? `${post.title} (Copy)` : post.title;
   $("post-caption").value = post.caption;
   $("post-kind").value = post.contentKind === "short" ? "short" : "video";
   $("post-category").value = String(post.categoryId || "27");
   $("post-visibility").value = post.visibility;
-  $("post-playlist").value = post.playlistId || "";
-  $("post-playlist-url").value = post.playlistUrl || "";
+  const postPlaylistIds = [
+    ...(post.playlistIds || []),
+    ...(post.playlists || []).map((pl) => pl?.id).filter(Boolean),
+    post.playlistId || "",
+  ].filter(Boolean);
+  state.composePlaylistIds = new Set(postPlaylistIds);
+  $("post-playlist-url").value = postPlaylistIds.length ? "" : post.playlistUrl || "";
+  state.autoMetaSnapshot = {};
+  state.composeKindTouched = true;
+  state.composeCategoryTouched = true;
   renderPlaylistsSelect();
   $("thumb-theme").value = post.thumbnailTheme || "indigo";
   $("thumb-style").value = post.thumbnailStyle || "proof-card";
@@ -1348,8 +1543,7 @@ async function loadPostIntoCompose(postId, asDuplicate = false, { reschedule = f
   $("post-tags").value = (post.tags || []).join(", ");
   $("post-media-asset-id").value = post.mediaAssetId || "";
   $("post-media-url").value = post.mediaUrl || "";
-  $("post-scheduled-at").value =
-    asDuplicate || reschedule ? toLocalInputValue() : toLocalInputValue(post.scheduledAt);
+  $("post-scheduled-at").value = asDuplicate || reschedule ? toLocalInputValue() : toLocalInputValue(post.scheduledAt);
   state.selectedAccountIds = new Set(post.targets.map((t) => t.accountId));
   state.attachedVideoBlob = null;
   state.lastAnalysis = null;
@@ -1380,8 +1574,17 @@ function resetComposeForm() {
   if ($("post-caption-srt")) $("post-caption-srt").value = "";
   $("ai-captions-details")?.classList.add("hidden");
   state.attachedVideoBlob = null;
+  state.attachedFileName = "";
+  state.composePlaylistIds = new Set();
+  state.autoMetaSnapshot = {};
+  state.composeKindTouched = false;
+  state.composeCategoryTouched = false;
+  state.lastAutoMetadata = null;
   state.lastAnalysis = null;
   state.transcriptText = "";
+  $("new-playlist-form")?.classList.add("hidden");
+  if ($("new-playlist-title")) $("new-playlist-title").value = "";
+  renderAutoMetaStatus(null, false);
   refreshVideoEstimate(null);
   renderAnalysisOutput(null);
   setThumbnailDataUrl("");
@@ -1403,9 +1606,14 @@ function resetComposeForm() {
 async function executeTargets(post, targetFilterFn, { useNativeYouTubeSchedule = false } = {}) {
   for (const target of post.targets) {
     if (!targetFilterFn(target)) continue;
-    await store.updateTargetState(post.id, target.id, { status: "publishing", errorMessage: null });
+    await store.updateTargetState(post.id, target.id, {
+      status: "publishing",
+      errorMessage: null,
+    });
     try {
-      const outcome = await publishTarget(post, target, { useNativeYouTubeSchedule });
+      const outcome = await publishTarget(post, target, {
+        useNativeYouTubeSchedule,
+      });
       await store.updateTargetState(post.id, target.id, {
         status: "published",
         publishedAt: new Date().toISOString(),
@@ -1434,7 +1642,9 @@ async function runForegroundScheduler() {
     for (const { post, targets } of dueNow) {
       touched = true;
       const dueIds = new Set(targets.map((t) => t.id));
-      await executeTargets(post, (t) => dueIds.has(t.id), { useNativeYouTubeSchedule: false });
+      await executeTargets(post, (t) => dueIds.has(t.id), {
+        useNativeYouTubeSchedule: false,
+      });
     }
     if (touched) {
       await refreshAll();
@@ -1456,8 +1666,11 @@ async function submitPost(publishImmediately) {
   }
   const rawDt = $("post-scheduled-at").value;
   const scheduledAt = rawDt ? new Date(rawDt).toISOString() : new Date().toISOString();
-  const tags = $("post-tags").value
-    .split(",")
+  if (!$("post-title").value.trim() || !$("post-caption").value.trim() || !$("post-tags").value.trim()) {
+    applyAutoComposeMetadata({ force: true });
+  }
+  const tags = $("post-tags")
+    .value.split(",")
     .map((s) => s.trim())
     .filter(Boolean);
 
@@ -1470,7 +1683,11 @@ async function submitPost(publishImmediately) {
   if (!thumbnailDataUrl && title) {
     thumbnailDataUrl = await generateComposeThumbnail();
   }
-  const { playlistId, playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+  const playlists = getSelectedPlaylists();
+  const playlistId = playlists[0]?.id || "";
+  const playlistUrl = playlists[0]?.url || "";
+  const playlistTitle = playlists[0]?.title || "";
+  const playlistIds = playlists.map((p) => p.id);
   try {
     if (playlistUrl) localStorage.setItem("cs_last_playlist_url", playlistUrl);
   } catch {}
@@ -1485,6 +1702,8 @@ async function submitPost(publishImmediately) {
     playlistId,
     playlistUrl,
     playlistTitle,
+    playlistIds,
+    playlists,
     thumbnailDataUrl,
     thumbnailTheme: theme,
     thumbnailStyle: thumbStyle,
@@ -1518,7 +1737,9 @@ async function submitPost(publishImmediately) {
       if (acc?.platform === "youtube") ytOAuthIds.add(t.id);
     }
     if (ytOAuthIds.size) {
-      await executeTargets(post, (t) => ytOAuthIds.has(t.id), { useNativeYouTubeSchedule: true });
+      await executeTargets(post, (t) => ytOAuthIds.has(t.id), {
+        useNativeYouTubeSchedule: true,
+      });
     }
   }
 
@@ -1535,7 +1756,9 @@ function startYouTubeOAuth({ reconnect = false, returnTab = null, autoSync = fal
       if (autoSync) localStorage.setItem("cs_oauth_auto_sync", "1");
       else localStorage.removeItem("cs_oauth_auto_sync");
     } catch {}
-    const url = buildOAuthPopupUrl("youtube", state.settings || {}, appBase, { reconnect });
+    const url = buildOAuthPopupUrl("youtube", state.settings || {}, appBase, {
+      reconnect,
+    });
     window.location.assign(url);
   } catch (err) {
     showToast(err.message, true);
@@ -1593,8 +1816,7 @@ function getOptimizerThumbnailOptions() {
   const activeAnalysis = state.opt.localAnalysis
     ? {
         ...state.opt.localAnalysis,
-        frameComposition:
-          state.opt.selectedFrameComposition || state.opt.localAnalysis.frameComposition,
+        frameComposition: state.opt.selectedFrameComposition || state.opt.localAnalysis.frameComposition,
       }
     : null;
   const optBlurAmount = Number($("opt-thumb-blur-level")?.value ?? 14);
@@ -1647,7 +1869,8 @@ async function applyOptimizerAnalysis(a) {
     selectedUrl: state.opt.selectedFrameUrl,
   });
   if (a.voiceCoveragePct !== undefined) {
-    $("opt-ai-status").textContent = `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
+    $("opt-ai-status").textContent =
+      `Voice ${a.voiceCoveragePct}% · ${a.estimatedWpm} WPM · ${a.rmsDb} dBFS (${a.elapsedSec}s)`;
   }
   renderThumbnailRecommendations({
     barEl: $("opt-thumb-rec-bar"),
@@ -1673,7 +1896,8 @@ async function applyOptimizerSrt(a, aiRes) {
   $("opt-caption-srt").classList.remove("hidden");
   $("opt-download-srt-btn")?.classList.remove("hidden");
   if (aiRes.wordCount) {
-    $("opt-ai-status").textContent = `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
+    $("opt-ai-status").textContent =
+      `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
   }
   renderThumbnailRecommendations({
     barEl: $("opt-thumb-rec-bar"),
@@ -1729,7 +1953,7 @@ async function fetchUploadedVideoAssets(accountId, videoId, videoData, durSec) {
 
   // 1. If this video was uploaded via Creator Studio on this device, load its local Blob automatically
   const matchedPost = state.posts.find(
-    (p) => p.mediaAssetId && (p.targets || []).some((t) => t.remotePostId === videoId)
+    (p) => p.mediaAssetId && (p.targets || []).some((t) => t.remotePostId === videoId),
   );
   if (matchedPost?.mediaAssetId) {
     try {
@@ -1818,7 +2042,10 @@ function refreshOptimizerAudit() {
   const audit = analyzePublishedVideoAudit({
     title: $("opt-title").value,
     description: $("opt-description").value,
-    tags: $("opt-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+    tags: $("opt-tags")
+      .value.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
     categoryId: $("opt-category").value,
     durationIso: v.durationIso || "",
     captionEnabled: v.captionEnabled || Boolean($("opt-caption-srt")?.value.trim()),
@@ -1840,18 +2067,24 @@ function refreshOptimizerAudit() {
     const stats = [
       { label: "Duration", val: `${audit.durationSec}s` },
       { label: "Like / View", val: `${audit.likeRatePct}%` },
-      { label: "Captions", val: v.captionEnabled || $("opt-caption-srt")?.value.trim() ? "Yes" : "Missing" },
-      { label: "Member Playlists", val: `${state.opt.memberPlaylistIds.size} detected` },
+      {
+        label: "Captions",
+        val: v.captionEnabled || $("opt-caption-srt")?.value.trim() ? "Yes" : "Missing",
+      },
+      {
+        label: "Member Playlists",
+        val: `${state.opt.memberPlaylistIds.size} detected`,
+      },
     ];
     row.innerHTML = stats
-      .map((s) => `<div class="ai-stat"><span class="muted">${escapeHtml(s.label)}</span><strong>${escapeHtml(s.val)}</strong></div>`)
+      .map(
+        (s) =>
+          `<div class="ai-stat"><span class="muted">${escapeHtml(s.label)}</span><strong>${escapeHtml(s.val)}</strong></div>`,
+      )
       .join("");
   }
 
-  const combinedSuggestions = [
-    ...audit.suggestions,
-    ...(state.opt.localAnalysis?.suggestions || []),
-  ];
+  const combinedSuggestions = [...audit.suggestions, ...(state.opt.localAnalysis?.suggestions || [])];
   $("opt-suggestions-list").innerHTML = combinedSuggestions.length
     ? combinedSuggestions.map((s) => `<li>${escapeHtml(s)}</li>`).join("")
     : `<li>All metadata, thumbnail, category, and playlist checks look strong.</li>`;
@@ -1940,7 +2173,8 @@ async function openVideoOptimizer(accountId, videoId) {
     state.opt.memberPlaylistIds = new Set(memberList.map((p) => p.id));
     state.opt.selectedPlaylistIds = new Set(memberList.map((p) => p.id));
 
-    $("opt-modal-sub").textContent = `${videoData.accountHandle} · ${formatCompactNumber(videoData.views)} views · ${videoData.privacyStatus}`;
+    $("opt-modal-sub").textContent =
+      `${videoData.accountHandle} · ${formatCompactNumber(videoData.views)} views · ${videoData.privacyStatus}`;
     $("opt-title").value = videoData.title;
     $("opt-category").value = videoData.categoryId || "27";
     $("opt-tags").value = (videoData.tags || []).join(", ");
@@ -1984,10 +2218,7 @@ async function handleOAuthPayload(payload) {
     const { accounts: linked, permissionReport } = await completeBrowserOAuth(payload);
     if (permissionReport?.missing?.length) {
       const missingText = permissionReport.missing.map((m) => m.label).join(", ");
-      showToast(
-        `Connected ${linked.length} YouTube channel(s), but missing permissions: ${missingText}`,
-        true
-      );
+      showToast(`Connected ${linked.length} YouTube channel(s), but missing permissions: ${missingText}`, true);
     } else {
       showToast(`Connected ${linked.length} YouTube channel(s) with all required permissions`);
     }
@@ -2089,7 +2320,11 @@ function wireEvents() {
         : state.accounts.filter((a) => a.active && a.id === state.activeAccountId);
     if (scoped.length > 0 && scoped.every((a) => isTokenExpired(a))) {
       showToast("Refreshing expired Google session...");
-      startYouTubeOAuth({ reconnect: true, returnTab: "metrics", autoSync: true });
+      startYouTubeOAuth({
+        reconnect: true,
+        returnTab: "metrics",
+        autoSync: true,
+      });
       return;
     }
     await syncMetricsNow();
@@ -2097,7 +2332,11 @@ function wireEvents() {
 
   $("metrics-accounts-list").addEventListener("click", (e) => {
     if (e.target.dataset?.metricsReconnect) {
-      startYouTubeOAuth({ reconnect: true, returnTab: "metrics", autoSync: true });
+      startYouTubeOAuth({
+        reconnect: true,
+        returnTab: "metrics",
+        autoSync: true,
+      });
     }
   });
 
@@ -2132,6 +2371,7 @@ function wireEvents() {
   $("post-tags").addEventListener("input", updateComposeCounters);
   $("post-scheduled-at").addEventListener("change", renderUploadPlanBox);
   $("post-kind").addEventListener("change", () => {
+    state.composeKindTouched = true;
     const kind = $("post-kind").value;
     syncThumbnailDimensionUi("compose", kind);
     renderUploadPlanBox();
@@ -2141,6 +2381,7 @@ function wireEvents() {
   });
   $("post-caption-srt")?.addEventListener("input", renderUploadPlanBox);
   $("post-category").addEventListener("change", () => {
+    state.composeCategoryTouched = true;
     renderNicheGuidance(true);
     updateReachInspector();
     if ($("post-thumbnail-data").value && $("post-title").value.trim()) {
@@ -2151,14 +2392,46 @@ function wireEvents() {
     renderPlaylistsSelect();
     updateReachInspector();
   });
-  $("post-playlist").addEventListener("change", (e) => {
-    const id = e.target.value;
-    $("post-playlist-url").value = id ? `https://www.youtube.com/playlist?list=${id}` : "";
+  $("post-playlist-picker")?.addEventListener("change", (e) => {
+    if (e.target.type !== "checkbox") return;
+    if (e.target.checked) state.composePlaylistIds.add(e.target.value);
+    else state.composePlaylistIds.delete(e.target.value);
+    renderPlaylistsSelect();
     updateReachInspector();
   });
   $("load-playlists-btn").addEventListener("click", () => loadChannelPlaylists(true));
+  $("new-playlist-toggle-btn")?.addEventListener("click", () => {
+    const form = $("new-playlist-form");
+    if (!form) return;
+    const willShow = form.classList.contains("hidden");
+    form.classList.toggle("hidden", !willShow);
+    if (willShow) {
+      const titleInput = $("new-playlist-title");
+      if (titleInput && !titleInput.value.trim()) {
+        const topic =
+          state.lastAutoMetadata?.topic ||
+          $("post-title")
+            .value.trim()
+            .replace(/\s*[|—–-]\s*.*$/, "") ||
+          "";
+        titleInput.value = topic ? `${topic} Series` : "";
+      }
+      titleInput?.focus();
+    }
+  });
+  $("create-playlist-btn")?.addEventListener("click", () => handleCreateComposePlaylist());
+  $("cancel-new-playlist-btn")?.addEventListener("click", () => {
+    $("new-playlist-form")?.classList.add("hidden");
+  });
 
-  for (const id of ["thumb-style", "thumb-theme", "thumb-blur-level", "thumb-font", "thumb-font-scale", "thumb-text-style"]) {
+  for (const id of [
+    "thumb-style",
+    "thumb-theme",
+    "thumb-blur-level",
+    "thumb-font",
+    "thumb-font-scale",
+    "thumb-text-style",
+  ]) {
     $(id)?.addEventListener("change", () => {
       if ($("post-title").value.trim()) generateComposeThumbnail();
     });
@@ -2207,7 +2480,13 @@ function wireEvents() {
     if (!file) return;
     try {
       const dataUrl = await resizeImageFileToCanvasDataUrl(file, $("post-kind")?.value || "video");
-      await addComposeBgFrame({ timeSec: 0, dataUrl, score: 99, rank: "Custom", composition: null });
+      await addComposeBgFrame({
+        timeSec: 0,
+        dataUrl,
+        score: 99,
+        rank: "Custom",
+        composition: null,
+      });
       showToast("Added background shot to thumbnail generator");
     } catch (err) {
       showToast(err.message, true);
@@ -2270,7 +2549,7 @@ function wireEvents() {
       categoryId: $("post-category").value,
       contentKind: $("post-kind").value,
       transcriptText: state.transcriptText,
-    })
+    }),
   );
   $("thumb-rec-bar")?.addEventListener("click", async (e) => {
     const hook = e.target.dataset?.recHook;
@@ -2337,18 +2616,26 @@ function wireEvents() {
   });
 
   $("optimize-reach-btn").addEventListener("click", async () => {
-    const rawTitle = $("post-title").value.trim();
-    if (!rawTitle) return showToast("Enter a Video Title first to optimize", true);
-    const { playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+    let rawTitle = $("post-title").value.trim();
+    if (!rawTitle) {
+      const auto = applyAutoComposeMetadata({ force: true });
+      rawTitle = $("post-title").value.trim() || auto?.title || "";
+    }
+    if (!rawTitle) return showToast("Attach a video or enter a title to optimize", true);
+    const playlists = getSelectedPlaylists();
     const kind = $("post-kind").value;
     const opt = generateOptimalMetadata({
       title: rawTitle,
       caption: $("post-caption").value,
-      tags: $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+      tags: $("post-tags")
+        .value.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
       categoryId: $("post-category").value,
       contentKind: kind,
-      playlistUrl,
-      playlistTitle,
+      playlistUrl: playlists[0]?.url || "",
+      playlistTitle: playlists[0]?.title || "",
+      playlists,
       transcriptText: state.transcriptText,
     });
     $("post-title").value = opt.title;
@@ -2386,6 +2673,7 @@ function wireEvents() {
     });
     refreshVideoEstimate(blob, analysis.durationSec);
     renderAnalysisOutput(analysis);
+    applyAutoComposeMetadata();
     refreshComposeRecommendations(true);
     if ($("post-title").value.trim()) await generateComposeThumbnailVariations();
     renderUploadPlanBox();
@@ -2400,6 +2688,7 @@ function wireEvents() {
     }
     $("download-srt-btn")?.classList.remove("hidden");
     renderAnalysisOutput(analysis, aiRes);
+    applyAutoComposeMetadata();
     refreshComposeRecommendations(true);
     if ($("post-title").value.trim()) await generateComposeThumbnailVariations();
     renderUploadPlanBox();
@@ -2499,16 +2788,21 @@ function wireEvents() {
     if (a.bestFrameDataUrl && $("thumb-style")) {
       $("thumb-style").value = "video-frame";
     }
+    applyAutoComposeMetadata({ force: true });
     if ($("post-title").value.trim()) {
-      const { playlistUrl, playlistTitle } = getSelectedPlaylistInfo();
+      const playlists = getSelectedPlaylists();
       const opt = generateOptimalMetadata({
         title: $("post-title").value,
         caption: $("post-caption").value,
-        tags: $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+        tags: $("post-tags")
+          .value.split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
         categoryId: $("post-category").value,
         contentKind: $("post-kind").value,
-        playlistUrl,
-        playlistTitle,
+        playlistUrl: playlists[0]?.url || "",
+        playlistTitle: playlists[0]?.title || "",
+        playlists,
         transcriptText: state.transcriptText,
       });
       $("post-title").value = opt.title;
@@ -2533,7 +2827,10 @@ function wireEvents() {
     const curCap = $("post-caption").value.trim();
     $("post-caption").value = curCap ? `${curCap}\n\n${tpl.caption}` : tpl.caption;
     if (tpl.tags?.length) {
-      const existingTags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+      const existingTags = $("post-tags")
+        .value.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
       const merged = [...new Set([...existingTags, ...tpl.tags])];
       $("post-tags").value = merged.join(", ");
     }
@@ -2543,7 +2840,10 @@ function wireEvents() {
 
   $("save-template-btn").addEventListener("click", async () => {
     const caption = $("post-caption").value;
-    const tags = $("post-tags").value.split(",").map((s) => s.trim()).filter(Boolean);
+    const tags = $("post-tags")
+      .value.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     if (!caption.trim() && !tags.length) {
       return showToast("Write a description or tags before saving a template", true);
     }
@@ -2590,6 +2890,7 @@ function wireEvents() {
       $("post-media-asset-id").value = saved.id;
       $("upload-status").textContent = `Attached: ${saved.filename}`;
       state.attachedVideoBlob = file;
+      state.attachedFileName = file.name || saved.filename || "";
       state.lastAnalysis = null;
       state.selectedFrameUrl = "";
       state.selectedFrameComposition = null;
@@ -2605,6 +2906,8 @@ function wireEvents() {
         selectedUrl: "",
       });
       renderAnalysisOutput(null);
+      prepareComposeAutoMetadataForNewFile();
+      applyAutoComposeMetadata({ force: true });
       showMediaPreview(file, saved.filename);
       refreshVideoEstimate(file);
       const autoSrt = Boolean($("auto-srt-toggle")?.checked);
@@ -2723,8 +3026,8 @@ function wireEvents() {
           settings,
         },
         null,
-        2
-      )
+        2,
+      ),
     );
     showToast("Safe backup exported (tokens excluded)");
   });
@@ -2831,7 +3134,14 @@ function wireEvents() {
   for (const id of ["opt-title", "opt-tags", "opt-description"]) {
     $(id)?.addEventListener("input", refreshOptimizerAudit);
   }
-  for (const id of ["opt-thumb-style", "opt-thumb-theme", "opt-thumb-blur-level", "opt-thumb-font", "opt-thumb-font-scale", "opt-thumb-text-style"]) {
+  for (const id of [
+    "opt-thumb-style",
+    "opt-thumb-theme",
+    "opt-thumb-blur-level",
+    "opt-thumb-font",
+    "opt-thumb-font-scale",
+    "opt-thumb-text-style",
+  ]) {
     $(id)?.addEventListener("change", () => {
       if ($("opt-thumbnail-data").value || state.opt.selectedFrameUrl) generateOptimizerThumbnail();
     });
@@ -2841,7 +3151,13 @@ function wireEvents() {
     if (!file) return;
     try {
       const dataUrl = await resizeImageFileToCanvasDataUrl(file, $("opt-kind")?.value || "video");
-      const shot = { timeSec: 0, dataUrl, score: 99, rank: "Custom", composition: null };
+      const shot = {
+        timeSec: 0,
+        dataUrl,
+        score: 99,
+        rank: "Custom",
+        composition: null,
+      };
       if (!state.opt.localAnalysis) state.opt.localAnalysis = { sampledFrames: [] };
       state.opt.localAnalysis.sampledFrames = [shot, ...(state.opt.localAnalysis.sampledFrames || [])].slice(0, 8);
       state.opt.selectedFrameUrl = dataUrl;
@@ -2984,7 +3300,7 @@ function wireEvents() {
       categoryId: $("opt-category").value,
       contentKind: $("opt-kind")?.value || "video",
       transcriptText: state.opt.transcriptText,
-    })
+    }),
   );
   $("opt-thumb-rec-bar")?.addEventListener("click", async (e) => {
     const hook = e.target.dataset?.recHook;
@@ -3009,7 +3325,9 @@ function wireEvents() {
       }
       const aiRes = await runOnDeviceSpeechAI(state.opt.localAnalysis.pcm16k, {
         durationSec: state.opt.localAnalysis.durationSec || 60,
-        onProgress: (m) => { $("opt-ai-status").textContent = m; },
+        onProgress: (m) => {
+          $("opt-ai-status").textContent = m;
+        },
       });
       await applyOptimizerSrt(state.opt.localAnalysis, aiRes);
       showToast(`Generated .srt captions, spoken hook & AI-styled thumbnail in ${aiRes.elapsedSec}s`);
@@ -3030,7 +3348,10 @@ function wireEvents() {
     const opt = generateOptimalMetadata({
       title: $("opt-title").value,
       caption: $("opt-description").value,
-      tags: $("opt-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+      tags: $("opt-tags")
+        .value.split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
       categoryId: $("opt-category").value,
       contentKind: "video",
       playlists: selectedPls,
@@ -3052,15 +3373,16 @@ function wireEvents() {
     saveBtn.disabled = true;
     saveBtn.textContent = "Updating YouTube...";
     try {
-      const addPlaylistIds = [...state.opt.selectedPlaylistIds].filter(
-        (pid) => !state.opt.memberPlaylistIds.has(pid)
-      );
+      const addPlaylistIds = [...state.opt.selectedPlaylistIds].filter((pid) => !state.opt.memberPlaylistIds.has(pid));
       const outcome = await updateLiveYouTubeVideo({
         accountId: state.opt.accountId,
         videoId: state.opt.videoId,
         title: $("opt-title").value.trim(),
         description: $("opt-description").value,
-        tags: $("opt-tags").value.split(",").map((s) => s.trim()).filter(Boolean),
+        tags: $("opt-tags")
+          .value.split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
         categoryId: $("opt-category").value,
         thumbnailDataUrl: $("opt-thumbnail-data").value,
         addPlaylistIds,
@@ -3072,7 +3394,7 @@ function wireEvents() {
       showToast(
         outcome.warning
           ? `Video updated on YouTube (${outcome.warning})`
-          : "Live video, playlists & thumbnail updated on YouTube!"
+          : "Live video, playlists & thumbnail updated on YouTube!",
       );
     } catch (err) {
       showToast(err.message, true);
@@ -3110,7 +3432,9 @@ function promptAppUpdate(worker) {
 
 async function checkRemoteVersionAndUpdate(manual = false) {
   try {
-    const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
+    const res = await fetch(`./version.json?t=${Date.now()}`, {
+      cache: "no-store",
+    });
     if (!res.ok) return false;
     const data = await res.json();
     if (!data?.version || data.version === APP_VERSION) return false;

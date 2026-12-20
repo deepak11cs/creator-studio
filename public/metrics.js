@@ -32,8 +32,7 @@ export function filterPostsByAccount(posts = [], accountId = "all") {
 }
 
 export function aggregateAudienceMetrics(accounts = [], posts = [], accountId = "all") {
-  const scopedAccounts =
-    !accountId || accountId === "all" ? accounts : accounts.filter((a) => a.id === accountId);
+  const scopedAccounts = !accountId || accountId === "all" ? accounts : accounts.filter((a) => a.id === accountId);
   const scopedPosts = filterPostsByAccount(posts, accountId);
 
   let youtubeSubscribers = 0;
@@ -143,8 +142,7 @@ export function buildSevenDayCadence(posts = [], accountId = "all", nowDate = ne
 }
 
 export function buildTopContentSeries(accounts = [], posts = [], accountId = "all") {
-  const scopedAccounts =
-    !accountId || accountId === "all" ? accounts : accounts.filter((a) => a.id === accountId);
+  const scopedAccounts = !accountId || accountId === "all" ? accounts : accounts.filter((a) => a.id === accountId);
   const items = [];
 
   for (const acc of scopedAccounts) {
@@ -195,16 +193,11 @@ export function mergeVideoItems(existing = [], incoming = []) {
     }
   }
   return [...byId.values()].sort(
-    (a, b) => new Date(b.publishedAt || 0).getTime() - new Date(a.publishedAt || 0).getTime()
+    (a, b) => new Date(b.publishedAt || 0).getTime() - new Date(a.publishedAt || 0).getTime(),
   );
 }
 
-export async function fetchYouTubeVideosPage({
-  accessToken,
-  uploadsPlaylistId,
-  pageToken = "",
-  pageSize = 10,
-}) {
+export async function fetchYouTubeVideosPage({ accessToken, uploadsPlaylistId, pageToken = "", pageSize = 10 }) {
   if (!uploadsPlaylistId) {
     return { items: [], nextPageToken: "", totalResults: 0, expired: false };
   }
@@ -215,12 +208,16 @@ export async function fetchYouTubeVideosPage({
   });
   if (pageToken) params.set("pageToken", pageToken);
 
-  const plRes = await fetch(
-    `https://www.googleapis.com/youtube/v3/playlistItems?${params.toString()}`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
-  );
+  const plRes = await fetch(`https://www.googleapis.com/youtube/v3/playlistItems?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
   if (plRes.status === 401) {
-    return { items: [], nextPageToken: pageToken, totalResults: 0, expired: true };
+    return {
+      items: [],
+      nextPageToken: pageToken,
+      totalResults: 0,
+      expired: true,
+    };
   }
   if (!plRes.ok) {
     const errBody = await plRes.json().catch(() => ({}));
@@ -229,16 +226,14 @@ export async function fetchYouTubeVideosPage({
   const plData = await plRes.json();
   const nextPageToken = plData.nextPageToken || "";
   const totalResults = Number(plData.pageInfo?.totalResults || 0);
-  const videoIds = (plData.items || [])
-    .map((i) => i.snippet?.resourceId?.videoId)
-    .filter(Boolean);
+  const videoIds = (plData.items || []).map((i) => i.snippet?.resourceId?.videoId).filter(Boolean);
   if (!videoIds.length) {
     return { items: [], nextPageToken: "", totalResults, expired: false };
   }
 
   const vidRes = await fetch(
     `https://www.googleapis.com/youtube/v3/videos?part=snippet,statistics&id=${encodeURIComponent(videoIds.join(","))}`,
-    { headers: { Authorization: `Bearer ${accessToken}` } }
+    { headers: { Authorization: `Bearer ${accessToken}` } },
   );
   if (vidRes.status === 401) {
     return { items: [], nextPageToken: pageToken, totalResults, expired: true };
@@ -271,10 +266,7 @@ async function markAccountTokenExpired(acc) {
 
 export async function refreshAllAccountMetrics(accountId = "all", pageSize = 10) {
   const allAccounts = await store.listAccounts("youtube");
-  const accounts =
-    accountId && accountId !== "all"
-      ? allAccounts.filter((a) => a.id === accountId)
-      : allAccounts;
+  const accounts = accountId && accountId !== "all" ? allAccounts.filter((a) => a.id === accountId) : allAccounts;
   const updated = [];
   const errors = [];
   const expiredAccounts = [];
@@ -293,7 +285,7 @@ export async function refreshAllAccountMetrics(accountId = "all", pageSize = 10)
     try {
       const res = await fetch(
         `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics,contentDetails&id=${encodeURIComponent(acc.externalId)}`,
-        { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+        { headers: { Authorization: `Bearer ${acc.accessToken}` } },
       );
       const data = await res.json().catch(() => ({}));
       if (res.status === 401) {
@@ -352,10 +344,7 @@ export async function refreshAllAccountMetrics(accountId = "all", pageSize = 10)
 
 export async function loadNextYouTubeVideosPage(accountId = "all", pageSize = 10) {
   const allAccounts = await store.listAccounts("youtube");
-  const scoped =
-    accountId && accountId !== "all"
-      ? allAccounts.filter((a) => a.id === accountId)
-      : allAccounts;
+  const scoped = accountId && accountId !== "all" ? allAccounts.filter((a) => a.id === accountId) : allAccounts;
   let loadedCount = 0;
   let hasMore = false;
   const expiredAccounts = [];
@@ -380,7 +369,7 @@ export async function loadNextYouTubeVideosPage(accountId = "all", pageSize = 10
       if (!uploadsId) {
         const chRes = await fetch(
           `https://www.googleapis.com/youtube/v3/channels?part=contentDetails,statistics&id=${encodeURIComponent(acc.externalId)}`,
-          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+          { headers: { Authorization: `Bearer ${acc.accessToken}` } },
         );
         if (chRes.status === 401) {
           await markAccountTokenExpired(acc);
@@ -418,7 +407,10 @@ export async function loadNextYouTubeVideosPage(accountId = "all", pageSize = 10
         });
         if (!page2.expired) {
           mergedItems = mergeVideoItems(mergedItems, page2.items);
-          page = { ...page2, totalResults: page2.totalResults || page.totalResults };
+          page = {
+            ...page2,
+            totalResults: page2.totalResults || page.totalResults,
+          };
         }
       }
       loadedCount += Math.max(0, mergedItems.length - beforeLen);
@@ -460,7 +452,7 @@ export async function refreshPublishedPostMetrics(accountId = "all") {
       try {
         const res = await fetch(
           `https://www.googleapis.com/youtube/v3/videos?part=statistics&id=${encodeURIComponent(target.remotePostId)}`,
-          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+          { headers: { Authorization: `Bearer ${acc.accessToken}` } },
         );
         if (res.status === 401) {
           await markAccountTokenExpired(acc);
@@ -488,10 +480,7 @@ export async function refreshPublishedPostMetrics(accountId = "all") {
 
 export async function fetchAllChannelPlaylists(accountId = "all") {
   const allAccounts = await store.listAccounts("youtube");
-  const accounts =
-    accountId && accountId !== "all"
-      ? allAccounts.filter((a) => a.id === accountId)
-      : allAccounts;
+  const accounts = accountId && accountId !== "all" ? allAccounts.filter((a) => a.id === accountId) : allAccounts;
   const seen = new Set();
   const playlists = [];
 
@@ -503,7 +492,7 @@ export async function fetchAllChannelPlaylists(accountId = "all") {
     try {
       const res = await fetch(
         "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25",
-        { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+        { headers: { Authorization: `Bearer ${acc.accessToken}` } },
       );
       if (res.status === 401) {
         await markAccountTokenExpired(acc);
@@ -529,6 +518,64 @@ export async function fetchAllChannelPlaylists(accountId = "all") {
   return playlists;
 }
 
+export function buildPlaylistInsertPayload({ title = "", description = "", privacyStatus = "public" } = {}) {
+  const cleanTitle = String(title || "")
+    .trim()
+    .slice(0, 150);
+  if (!cleanTitle) throw new Error("Playlist title is required");
+  const status = ["public", "unlisted", "private"].includes(privacyStatus) ? privacyStatus : "public";
+  return {
+    snippet: {
+      title: cleanTitle,
+      description: String(description || "")
+        .trim()
+        .slice(0, 5000),
+    },
+    status: { privacyStatus: status },
+  };
+}
+
+export async function createYouTubePlaylist(
+  accountId,
+  { title = "", description = "", privacyStatus = "public" } = {},
+) {
+  const payload = buildPlaylistInsertPayload({
+    title,
+    description,
+    privacyStatus,
+  });
+  const acc = await store.getAccountWithSecret(accountId);
+  if (!acc) throw new Error("Connect a YouTube channel first to create a playlist");
+  if (isTokenExpired(acc) || !acc.accessToken) {
+    await markAccountTokenExpired(acc);
+    throw new Error("Google OAuth token expired — reconnect this channel first");
+  }
+  const res = await fetch("https://www.googleapis.com/youtube/v3/playlists?part=snippet,status", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${acc.accessToken}`,
+      "Content-Type": "application/json; charset=UTF-8",
+    },
+    body: JSON.stringify(payload),
+  });
+  if (res.status === 401) {
+    await markAccountTokenExpired(acc);
+    throw new Error("Google OAuth token expired — reconnect this channel first");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.id) {
+    throw new Error(data?.error?.message || `YouTube playlist create failed (HTTP ${res.status})`);
+  }
+  return {
+    id: data.id,
+    title: data.snippet?.title || payload.snippet.title,
+    url: `https://www.youtube.com/playlist?list=${data.id}`,
+    itemCount: 0,
+    accountId: acc.id,
+    accountHandle: acc.handle,
+  };
+}
+
 export async function fetchYouTubeVideoDetails(accountId, videoId) {
   const acc = await store.getAccountWithSecret(accountId);
   if (!acc) throw new Error("Connected channel not found");
@@ -537,7 +584,7 @@ export async function fetchYouTubeVideoDetails(accountId, videoId) {
   }
   const res = await fetch(
     `https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status,statistics&id=${encodeURIComponent(videoId)}`,
-    { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+    { headers: { Authorization: `Bearer ${acc.accessToken}` } },
   );
   if (res.status === 401) {
     await markAccountTokenExpired(acc);
@@ -574,7 +621,7 @@ export async function fetchPlaylistsWithMembership(accountId) {
 
   const res = await fetch(
     "https://www.googleapis.com/youtube/v3/playlists?part=snippet,contentDetails&mine=true&maxResults=25",
-    { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+    { headers: { Authorization: `Bearer ${acc.accessToken}` } },
   );
   if (res.status === 401) {
     await markAccountTokenExpired(acc);
@@ -597,7 +644,7 @@ export async function fetchPlaylistsWithMembership(accountId) {
       try {
         const piRes = await fetch(
           `https://www.googleapis.com/youtube/v3/playlistItems?part=contentDetails&maxResults=50&playlistId=${encodeURIComponent(pl.id)}`,
-          { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+          { headers: { Authorization: `Bearer ${acc.accessToken}` } },
         );
         if (!piRes.ok) return;
         const piData = await piRes.json();
@@ -608,7 +655,7 @@ export async function fetchPlaylistsWithMembership(accountId) {
           videoPlaylistsMap[vid].push(pl);
         }
       } catch {}
-    })
+    }),
   );
 
   return { playlists, videoPlaylistsMap };
@@ -657,19 +704,27 @@ export async function fetchYouTubeVideoCaptionSrt(accountId, videoId) {
   try {
     const listRes = await fetch(
       `https://www.googleapis.com/youtube/v3/captions?part=snippet&videoId=${encodeURIComponent(videoId)}`,
-      { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+      { headers: { Authorization: `Bearer ${acc.accessToken}` } },
     );
     if (listRes.status === 401) {
       await markAccountTokenExpired(acc);
       return { srt: "", source: "none", reason: "Session expired" };
     }
     if (!listRes.ok) {
-      return { srt: "", source: "none", reason: `Captions list HTTP ${listRes.status}` };
+      return {
+        srt: "",
+        source: "none",
+        reason: `Captions list HTTP ${listRes.status}`,
+      };
     }
     const listData = await listRes.json();
     const items = listData.items || [];
     if (!items.length) {
-      return { srt: "", source: "none", reason: "No YouTube caption tracks yet" };
+      return {
+        srt: "",
+        source: "none",
+        reason: "No YouTube caption tracks yet",
+      };
     }
     const chosen =
       items.find((t) => String(t.snippet?.language || "").startsWith("en") && t.snippet?.trackKind !== "ASR") ||
@@ -677,10 +732,14 @@ export async function fetchYouTubeVideoCaptionSrt(accountId, videoId) {
       items[0];
     const dlRes = await fetch(
       `https://www.googleapis.com/youtube/v3/captions/${encodeURIComponent(chosen.id)}?tfmt=srt`,
-      { headers: { Authorization: `Bearer ${acc.accessToken}` } }
+      { headers: { Authorization: `Bearer ${acc.accessToken}` } },
     );
     if (!dlRes.ok) {
-      return { srt: "", source: "none", reason: `Captions download HTTP ${dlRes.status}` };
+      return {
+        srt: "",
+        source: "none",
+        reason: `Captions download HTTP ${dlRes.status}`,
+      };
     }
     const srt = await dlRes.text();
     return {

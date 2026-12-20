@@ -1,4 +1,4 @@
-const CACHE_NAME = "creator-studio-static-v38";
+const CACHE_NAME = "creator-studio-static-v39";
 const SHELL_ASSETS = [
   "./",
   "./index.html",
@@ -19,30 +19,32 @@ const SHELL_ASSETS = [
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./icons/icon-maskable-512.png"
+  "./icons/icon-maskable-512.png",
 ];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
+    caches
+      .open(CACHE_NAME)
       .then((cache) =>
         Promise.all(
           SHELL_ASSETS.map((asset) =>
             fetch(new Request(asset, { cache: "no-store" })).then((res) => {
               if (res.ok) return cache.put(asset, res);
-            })
-          )
-        )
+            }),
+          ),
+        ),
       )
-      .then(() => self.skipWaiting())
+      .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches.keys()
+    caches
+      .keys()
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim())
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -67,16 +69,17 @@ self.addEventListener("fetch", (event) => {
   // Cache-first for static PNG icons
   if (url.pathname.includes("/icons/")) {
     event.respondWith(
-      caches.match(req).then((cached) =>
-        cached ||
-        fetch(req).then((res) => {
-          if (res && res.status === 200) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
-          }
-          return res;
-        })
-      )
+      caches.match(req).then(
+        (cached) =>
+          cached ||
+          fetch(req).then((res) => {
+            if (res && res.status === 200) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+            }
+            return res;
+          }),
+      ),
     );
     return;
   }
@@ -91,6 +94,6 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req)),
   );
 });
