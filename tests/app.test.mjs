@@ -52,13 +52,17 @@ import {
   suggestSelectableTags,
 } from "../public/reach.js";
 import {
+  SPEECH_MODELS,
   analyzeFrameComposition,
   analyzePublishedVideoAudit,
   buildAnalysisSuggestions,
   buildDraftSrtFromText,
   chunksToSrt,
   estimateAnalysisDuration,
+  getSpeechModelConfig,
+  offsetSpeechChunks,
   parseIsoDurationToSeconds,
+  preparePcmForSpeechRecognition,
   scoreVoiceAndAudioMetrics,
   selectTopBestShots,
   srtToPlainText,
@@ -323,17 +327,21 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.ok(fs.existsSync(path.join(publicDir, "llms-full.txt")));
 
   const ver = JSON.parse(fs.readFileSync(path.join(publicDir, "version.json"), "utf8"));
-  assert.equal(ver.version, "0.29.0");
-  assert.match(ver.cache, /v39$/);
+  assert.equal(ver.version, "0.30.0");
+  assert.match(ver.cache, /v40$/);
   assert.match(html, /video-optimizer-dialog/);
   assert.match(html, /id="auto-meta-status"/);
   assert.match(html, /id="post-playlist-picker"/);
   assert.match(html, /id="new-playlist-form"/);
+  assert.match(html, /id="speech-model-select"/);
+  assert.match(html, /value="tiny-en"/);
+  assert.match(html, /value="base-en"/);
+  assert.match(html, /value="tiny-multi"/);
   assert.doesNotMatch(html, /id="post-playlist"/);
   assert.doesNotMatch(html, /id="post-title"[^>]*required/);
   assert.ok(
     html.indexOf('id="media-file-input"') < html.indexOf('id="post-title"'),
-    "video upload should be at the top of the compose form"
+    "video upload should be at the top of the compose form",
   );
 
   const oauthSrc = fs.readFileSync(path.join(publicDir, "oauth.js"), "utf8");
@@ -429,8 +437,61 @@ test("runs local voice DSP metrics, SRT formatting, duration estimates, and reac
     hasWebGpu: false,
   });
   assert.match(est.fastEstimateLabel, /offline/);
-  assert.equal(est.recommendedDtype, "q4");
+  assert.equal(est.recommendedDtype, "q8");
+  assert.match(est.aiEstimateLabel, /WASM q8/);
+  assert.match(est.aiEstimateLabel, /Tiny/);
+  assert.match(est.aiEstimateLabel, /~40 MB/);
   assert.match(est.lowMemoryWarning, /Low-RAM/);
+
+  const tinyEst = estimateAnalysisDuration({
+    durationSec: 90,
+    hardwareConcurrency: 4,
+    deviceMemory: 4,
+    hasWebGpu: false,
+    speechModel: "tiny-en",
+  });
+  const baseEst = estimateAnalysisDuration({
+    durationSec: 90,
+    hardwareConcurrency: 4,
+    deviceMemory: 4,
+    hasWebGpu: false,
+    speechModel: "base-en",
+  });
+  const multiEst = estimateAnalysisDuration({
+    durationSec: 90,
+    hardwareConcurrency: 4,
+    deviceMemory: 4,
+    hasWebGpu: false,
+    speechModel: "tiny-multi",
+  });
+  const gpuEst = estimateAnalysisDuration({
+    durationSec: 90,
+    hardwareConcurrency: 4,
+    deviceMemory: 4,
+    hasWebGpu: true,
+    speechModel: "tiny-en",
+  });
+  assert.ok(baseEst.aiInferHighSec > tinyEst.aiInferHighSec * 1.6);
+  assert.ok(multiEst.aiInferHighSec > tinyEst.aiInferHighSec);
+  assert.ok(gpuEst.aiInferHighSec < tinyEst.aiInferHighSec);
+  assert.equal(gpuEst.recommendedDtype, "fp16");
+  assert.match(gpuEst.aiEstimateLabel, /WebGPU fp16/);
+  assert.match(gpuEst.aiEstimateLabel, /~75 MB/);
+
+  const longEst = estimateAnalysisDuration({
+    durationSec: 300,
+    hardwareConcurrency: 4,
+    deviceMemory: 4,
+    hasWebGpu: false,
+    speechModel: "tiny-en",
+    userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile",
+  });
+  assert.match(longEst.aiEstimateLabel, /first 90s capped/);
+  assert.match(longEst.aiEstimateLabel, /browser-cached after/);
+  assert.equal(Object.keys(SPEECH_MODELS).length, 3);
+  assert.equal(getSpeechModelConfig("base-en").modelId, "Xenova/whisper-base.en");
+  assert.equal(getSpeechModelConfig("tiny-multi").modelId, "Xenova/whisper-tiny");
+  assert.equal(getSpeechModelConfig("unknown").id, "tiny-en");
 
   // 4 seconds @ 16kHz: 2s silence, then 2s speech-band sine wave (~350Hz tone modulation)
   const sr = 16000;
@@ -466,6 +527,60 @@ test("runs local voice DSP metrics, SRT formatting, duration estimates, and reac
   const srt = chunksToSrt([{ timestamp: [0, 2.5], text: "Welcome to System Design" }]);
   assert.match(srt, /00:00:00,000 --> 00:00:02,500/);
   assert.match(srt, /Welcome to System Design/);
+});
+
+test("preprocesses speech audio: trims silence, peak-normalizes, detects silence, offsets timestamps", () => {
+  const sr = 16000;
+  const pcm = new Float32Array(sr * 4);
+  for (let i = sr * 1.5; i < sr * 3; i++) {
+    pcm[i] = 0.08 * Math.sin((2 * Math.PI * 300 * i) / sr);
+  }
+  const prep = preparePcmForSpeechRecognition(pcm, sr);
+  assert.equal(prep.silent, false);
+  assert.ok(prep.startSec >= 1.2 && prep.startSec <= 1.6, `startSec=${prep.startSec}`);
+  assert.ok(prep.endSec >= 2.9 && prep.endSec <= 3.3, `endSec=${prep.endSec}`);
+  assert.ok(prep.trimmedSec > 2, `trimmedSec=${prep.trimmedSec}`);
+  assert.ok(prep.speechDurationSec < 2.2, `speechDurationSec=${prep.speechDurationSec}`);
+  assert.ok(prep.samples.length < pcm.length);
+  let maxAbs = 0;
+  for (const v of prep.samples) maxAbs = Math.max(maxAbs, Math.abs(v));
+  assert.ok(Math.abs(maxAbs - 0.92) < 0.02, `normalized peak=${maxAbs}`);
+
+  const silent = preparePcmForSpeechRecognition(new Float32Array(sr * 3), sr);
+  assert.equal(silent.silent, true);
+  assert.equal(silent.samples.length, 0);
+
+  const shifted = offsetSpeechChunks(
+    [
+      { timestamp: [0, 2.5], text: "Hello" },
+      { timestamp: [2.5, null], text: "World" },
+    ],
+    1.5,
+  );
+  assert.deepEqual(shifted[0].timestamp, [1.5, 4]);
+  assert.deepEqual(shifted[1].timestamp, [4, null]);
+
+  // 90s cap is applied on 45s+ trimmed speech and null chunk end falls back to speech end
+  const longPcm = new Float32Array(sr * 45);
+  for (let i = 0; i < longPcm.length; i++) longPcm[i] = 0.1 * Math.sin((2 * Math.PI * 220 * i) / sr);
+  const longPrep = preparePcmForSpeechRecognition(longPcm, sr);
+  assert.equal(longPrep.silent, false);
+  assert.ok(longPrep.speechDurationSec <= 45.01);
+
+  const srtNull = chunksToSrt([{ timestamp: [10, null], text: "Last line without end" }], "", 24);
+  assert.match(srtNull, /00:00:10,000 --> 00:00:24,000/);
+  assert.match(srtNull, /Last line without end/);
+
+  const srtNext = chunksToSrt(
+    [
+      { timestamp: [0, null], text: "First fills to next" },
+      { timestamp: [4, 8], text: "Second line" },
+    ],
+    "",
+    30,
+  );
+  assert.match(srtNext, /00:00:00,000 --> 00:00:04,000/);
+  assert.match(srtNext, /00:00:04,000 --> 00:00:08,000/);
 });
 
 test("separates on-time due schedules from past-schedule offline overdue posts", () => {

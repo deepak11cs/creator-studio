@@ -92,38 +92,275 @@ export function analyzePublishedVideoAudit({
   };
 }
 
+export const SPEECH_MODELS = Object.freeze({
+  "tiny-en": Object.freeze({
+    id: "tiny-en",
+    modelId: "Xenova/whisper-tiny.en",
+    label: "Whisper Tiny · English",
+    shortLabel: "Tiny English",
+    engineTag: "Tiny EN",
+    language: null,
+    task: null,
+    speedFactor: 1,
+    q8DownloadMb: 40,
+    fp16DownloadMb: 75,
+    accuracy: "Fastest — best for clear English speech.",
+  }),
+  "base-en": Object.freeze({
+    id: "base-en",
+    modelId: "Xenova/whisper-base.en",
+    label: "Whisper Base · English",
+    shortLabel: "Base English",
+    engineTag: "Base EN",
+    language: null,
+    task: null,
+    speedFactor: 2.1,
+    q8DownloadMb: 75,
+    fp16DownloadMb: 140,
+    accuracy: "More accurate on accents, jargon & noisy audio — about 2x slower.",
+  }),
+  "tiny-multi": Object.freeze({
+    id: "tiny-multi",
+    modelId: "Xenova/whisper-tiny",
+    label: "Whisper Tiny · Multilingual",
+    shortLabel: "Tiny Multilingual",
+    engineTag: "Tiny Multi",
+    language: null,
+    task: "transcribe",
+    speedFactor: 1.35,
+    q8DownloadMb: 40,
+    fp16DownloadMb: 75,
+    accuracy: "Auto-detects language (Hindi, Hinglish, Spanish, etc.) — slightly slower.",
+  }),
+});
+
+export function getSpeechModelConfig(modelId = "tiny-en") {
+  const key = String(modelId || "").trim();
+  if (SPEECH_MODELS[key]) return SPEECH_MODELS[key];
+  return Object.values(SPEECH_MODELS).find((m) => m.modelId === key) || SPEECH_MODELS["tiny-en"];
+}
+
 export function estimateAnalysisDuration({
   fileSizeBytes = 0,
   durationSec = 60,
   hardwareConcurrency = 4,
   deviceMemory = 4,
   hasWebGpu = false,
+  speechModel = "tiny-en",
+  userAgent = "",
 } = {}) {
   const mb = Math.max(1, Number(fileSizeBytes || 0) / (1024 * 1024));
-  const dur = Math.max(5, Math.min(600, Number(durationSec || 60)));
-  const cores = Math.max(2, Number(hardwareConcurrency || 4));
+  const dur = Math.max(5, Math.min(14400, Number(durationSec || 60)));
+  const cores = Math.max(1, Number(hardwareConcurrency || 4));
   const ramGb = Number(deviceMemory || 4);
+  const model = getSpeechModelConfig(speechModel);
+  const isMobile = /Android|iPhone|iPad|iPod|Mobi/i.test(String(userAgent || ""));
 
-  // Fast DSP + Vision runs on capped 160x90 keyframes & 16kHz audio
-  const tier1Low = Math.max(1, Math.round(1 + mb / 60 + Math.min(3, dur / 90)));
+  // Fast DSP + vision runs on capped 160x90 keyframes & 16 kHz audio
+  const tier1Low = Math.max(1, Math.round(1 + mb / 60 + Math.min(3, Math.min(dur, 90) / 90)));
   const tier1High = Math.max(tier1Low + 1, Math.round(tier1Low * 1.6));
 
-  // Quantized Whisper Tiny inference estimate scaled by audio length (capped 90s for AI scan)
+  // Whisper processes overlapping 30s chunks (5s stride -> ~1.17x of capped audio, max 90s).
   const aiAudioSec = Math.min(90, dur);
-  const speedFactor = hasWebGpu ? 0.16 : Math.max(0.45, 1.35 / Math.sqrt(cores / 2));
-  const aiInferSec = Math.max(3, Math.round(aiAudioSec * speedFactor));
+  const processedSec = aiAudioSec * 1.17;
+  // Inference seconds per processed audio second on WASM q8 (~0.22 measured on 8-core desktop).
+  const wasmRate = cores >= 8 ? 0.3 : cores >= 4 ? 0.55 : cores >= 2 ? 1.05 : 1.7;
+  const lowPowerMult = (isMobile ? 1.45 : 1) * (ramGb <= 2 ? 1.25 : 1);
+  const baseRate = hasWebGpu ? 0.09 * (isMobile ? 1.25 : 1) : wasmRate * lowPowerMult;
+  const inferSec = Math.max(2, processedSec * baseRate * model.speedFactor);
+  const aiLow = Math.max(2, Math.round(inferSec * 0.8));
+  const aiHigh = Math.max(aiLow + 1, Math.round(inferSec * 1.5));
 
-  const dtype = ramGb <= 3 ? "q4" : "q8";
-  const downloadLabel = dtype === "q4" ? "~40 MB once (cached after)" : "~75 MB once (cached after)";
+  const downloadMb = hasWebGpu ? model.fp16DownloadMb : model.q8DownloadMb;
+  const deviceLabel = hasWebGpu ? "WebGPU fp16" : "WASM q8";
+  const capNote = dur > 90 ? "first 90s capped" : "silence auto-trimmed";
+  const downloadNote = `first run +~${downloadMb} MB model download, browser-cached after`;
+
+  let lowMemoryWarning = "";
+  if (ramGb <= 2) {
+    lowMemoryWarning =
+      model.id === "tiny-en"
+        ? "Low-RAM device (<=2 GB): keeping q8 + 90s audio cap; close other tabs for faster inference."
+        : "Low-RAM device (<=2 GB): Base model may be very slow — Tiny English is recommended.";
+  }
 
   return {
     fastEstimateLabel: `${tier1Low}–${tier1High}s (~25 MB RAM, 100% offline)`,
-    aiEstimateLabel: `${aiInferSec}–${Math.round(aiInferSec * 1.5)}s (${hasWebGpu ? "WebGPU" : "WASM"}, ${dtype}, ${downloadLabel})`,
+    aiEstimateLabel: `${aiLow}–${aiHigh}s inference for ${aiAudioSec}s audio (${deviceLabel}, ${model.label}, ${capNote}) · ${downloadNote}`,
+    aiSummaryLabel: `${aiLow}–${aiHigh}s (${model.engineTag}, ${deviceLabel}) + ~${downloadMb} MB first-run`,
     fastSeconds: tier1High,
-    aiSeconds: Math.round(aiInferSec * 1.5),
-    recommendedDtype: dtype,
-    lowMemoryWarning: ramGb <= 2 ? "Low-RAM device detected (<=2 GB): using q4 quantization & 60s cap." : "",
+    aiSeconds: aiHigh,
+    aiInferLowSec: aiLow,
+    aiInferHighSec: aiHigh,
+    aiDownloadMb: downloadMb,
+    speechModel: model.id,
+    aiModelLabel: model.label,
+    recommendedDevice: hasWebGpu ? "webgpu" : "wasm",
+    recommendedDtype: hasWebGpu ? "fp16" : "q8",
+    lowMemoryWarning,
   };
+}
+
+let webGpuProbePromise = null;
+
+export function probeWebGpuAdapter({ timeoutMs = 2000, force = false } = {}) {
+  if (webGpuProbePromise && !force) return webGpuProbePromise;
+  webGpuProbePromise = (async () => {
+    const gpu = globalThis.navigator?.gpu;
+    if (!gpu || typeof gpu.requestAdapter !== "function") {
+      return { webgpu: false, reason: "WebGPU unsupported in this browser" };
+    }
+    let timer = null;
+    try {
+      const adapter = await Promise.race([
+        gpu.requestAdapter({ powerPreference: "high-performance" }),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), timeoutMs);
+        }),
+      ]);
+      if (adapter) return { webgpu: true, reason: "WebGPU adapter available" };
+      try {
+        const fallbackAdapter = await gpu.requestAdapter();
+        if (fallbackAdapter) return { webgpu: true, reason: "WebGPU adapter available" };
+      } catch {}
+      return { webgpu: false, reason: "No WebGPU adapter available" };
+    } catch (err) {
+      return {
+        webgpu: false,
+        reason: err?.message || "WebGPU adapter probe failed",
+      };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  })();
+  return webGpuProbePromise;
+}
+
+export function preparePcmForSpeechRecognition(
+  samples,
+  sampleRate = 16000,
+  { trimSilence = true, normalize = true, targetPeak = 0.92, padSec = 0.15 } = {},
+) {
+  const n = samples?.length || 0;
+  if (!n) {
+    return {
+      samples: new Float32Array(0),
+      startSec: 0,
+      endSec: 0,
+      speechDurationSec: 0,
+      trimmedSec: 0,
+      originalDurationSec: 0,
+      peak: 0,
+      gain: 1,
+      rmsDb: -96,
+      silent: true,
+    };
+  }
+
+  let peak = 0;
+  let sumSq = 0;
+  for (let i = 0; i < n; i++) {
+    const v = Number(samples[i]) || 0;
+    const av = v < 0 ? -v : v;
+    if (av > peak) peak = av;
+    sumSq += v * v;
+  }
+  const rms = Math.sqrt(sumSq / n);
+  const rmsDb = rms > 1e-6 ? Number((20 * Math.log10(rms)).toFixed(1)) : -96;
+  const originalDurationSec = Number((n / sampleRate).toFixed(3));
+
+  if (peak < 0.01 || rmsDb < -58) {
+    return {
+      samples: new Float32Array(0),
+      startSec: 0,
+      endSec: originalDurationSec,
+      speechDurationSec: 0,
+      trimmedSec: originalDurationSec,
+      originalDurationSec,
+      peak: Number(peak.toFixed(4)),
+      gain: 1,
+      rmsDb,
+      silent: true,
+    };
+  }
+
+  let startSample = 0;
+  let endSample = n;
+  if (trimSilence) {
+    const win = Math.max(1, Math.round(sampleRate * 0.02));
+    const winCount = Math.floor(n / win);
+    const winRms = new Float32Array(winCount);
+    let winPeak = 0;
+    for (let w = 0; w < winCount; w++) {
+      const base = w * win;
+      let sq = 0;
+      for (let i = 0; i < win; i++) {
+        const v = Number(samples[base + i]) || 0;
+        sq += v * v;
+      }
+      const r = Math.sqrt(sq / win);
+      winRms[w] = r;
+      if (r > winPeak) winPeak = r;
+    }
+    if (winPeak > 0 && winCount > 0) {
+      const threshold = Math.max(0.0025, winPeak * 0.06);
+      let first = -1;
+      let last = -1;
+      for (let w = 0; w < winCount; w++) {
+        if (winRms[w] >= threshold) {
+          if (first === -1) first = w;
+          last = w;
+        }
+      }
+      if (first !== -1) {
+        const pad = Math.round(sampleRate * padSec);
+        startSample = Math.max(0, first * win - pad);
+        endSample = Math.min(n, (last + 1) * win + pad);
+      }
+    }
+  }
+
+  const length = Math.max(1, endSample - startSample);
+  const gain = normalize && peak > 1e-4 ? Math.min(targetPeak / peak, 20) : 1;
+  const out = new Float32Array(length);
+  for (let i = 0; i < length; i++) out[i] = (Number(samples[startSample + i]) || 0) * gain;
+
+  const startSec = Number((startSample / sampleRate).toFixed(3));
+  const endSec = Number((endSample / sampleRate).toFixed(3));
+  const speechDurationSec = Number((length / sampleRate).toFixed(3));
+  const trimmedSec = Number(Math.max(0, originalDurationSec - speechDurationSec).toFixed(3));
+
+  return {
+    samples: out,
+    startSec,
+    endSec,
+    speechDurationSec,
+    trimmedSec,
+    originalDurationSec,
+    peak: Number(peak.toFixed(4)),
+    gain: Number(gain.toFixed(2)),
+    rmsDb,
+    silent: false,
+  };
+}
+
+export function offsetSpeechChunks(chunks = [], offsetSec = 0) {
+  const off = Number(offsetSec) || 0;
+  const list = Array.isArray(chunks) ? chunks : [];
+  if (!off) return list;
+  return list.map((c) => {
+    if (!c || !Array.isArray(c.timestamp)) return c;
+    const [s, e] = c.timestamp;
+    const sNum = s === null || s === undefined || s === "" ? NaN : Number(s);
+    const eNum = e === null || e === undefined || e === "" ? NaN : Number(e);
+    return {
+      ...c,
+      timestamp: [
+        Number.isFinite(sNum) ? Number((sNum + off).toFixed(2)) : s === undefined ? null : s,
+        Number.isFinite(eNum) ? Number((eNum + off).toFixed(2)) : e === undefined ? null : e,
+      ],
+    };
+  });
 }
 
 export function formatSecondsToSrt(seconds) {
@@ -136,19 +373,35 @@ export function formatSecondsToSrt(seconds) {
   return `${pad(hrs)}:${pad(mins)}:${pad(secs)},${pad(ms, 3)}`;
 }
 
+function finiteTimestamp(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function chunksToSrt(chunks = [], fallbackText = "", durationSec = 30) {
   const valid = (chunks || []).filter((c) => c && String(c.text || "").trim());
+  const maxDur = Math.max(0.5, Number(durationSec) || 30);
   if (!valid.length && String(fallbackText || "").trim()) {
-    return `1\n00:00:00,000 --> ${formatSecondsToSrt(Math.max(2, durationSec))}\n${fallbackText.trim()}\n`;
+    return `1\n00:00:00,000 --> ${formatSecondsToSrt(Math.max(2, maxDur))}\n${fallbackText.trim()}\n`;
   }
-  return valid
-    .map((c, idx) => {
-      const start = Number(c.timestamp?.[0] ?? idx * 3);
-      const endRaw = c.timestamp?.[1];
-      const end = Number.isFinite(Number(endRaw)) ? Number(endRaw) : start + 3.5;
-      return `${idx + 1}\n${formatSecondsToSrt(start)} --> ${formatSecondsToSrt(Math.max(start + 0.5, end))}\n${String(c.text).trim()}`;
-    })
-    .join("\n\n") + (valid.length ? "\n" : "");
+  let cursor = 0;
+  return (
+    valid
+      .map((c, idx) => {
+        const rawStart = finiteTimestamp(c.timestamp?.[0]);
+        const start = Math.max(0, rawStart ?? cursor);
+        const rawEnd = finiteTimestamp(c.timestamp?.[1]);
+        const nextStart = finiteTimestamp(valid[idx + 1]?.timestamp?.[0]);
+        const fallbackEnd =
+          nextStart != null && nextStart > start ? nextStart : maxDur > start + 0.5 ? maxDur : start + 3.5;
+        const end = rawEnd != null ? rawEnd : fallbackEnd;
+        const safeEnd = Math.max(start + 0.5, end);
+        cursor = safeEnd;
+        return `${idx + 1}\n${formatSecondsToSrt(start)} --> ${formatSecondsToSrt(safeEnd)}\n${String(c.text).trim()}`;
+      })
+      .join("\n\n") + (valid.length ? "\n" : "")
+  );
 }
 
 export function srtToPlainText(srt = "") {
@@ -794,57 +1047,124 @@ export async function analyzeVideoLocally(fileOrBlob, { contentKind = "video", o
   };
 }
 
-export function runOnDeviceSpeechAI(pcm16k, { durationSec = 30, onProgress = () => {} } = {}) {
-  if (!pcm16k || !pcm16k.length) {
-    return Promise.reject(new Error("No audio track found in attached video"));
-  }
-  const hasWebGpu = Boolean(globalThis.navigator?.gpu);
-  const ramGb = Number(globalThis.navigator?.deviceMemory || 4);
-  const dtype = ramGb <= 3 ? "q4" : "q8";
-  const device = hasWebGpu ? "webgpu" : "wasm";
+let speechWorkerSeq = 0;
 
-  // Cap audio sent to Whisper at 90s (~5.7MB Float32Array) so mobile tabs never OOM
+export async function runOnDeviceSpeechAI(
+  pcm16k,
+  { durationSec = 30, modelId = "tiny-en", device = "auto", onProgress = () => {} } = {},
+) {
+  if (!pcm16k || !pcm16k.length) {
+    throw new Error("No audio track found in attached video");
+  }
+  const model = getSpeechModelConfig(modelId);
+
+  // Cap audio sent to Whisper at 90s (~5.7 MB Float32Array) so mobile tabs never OOM
   const capped = pcm16k.length > 16000 * 90 ? pcm16k.slice(0, 16000 * 90) : pcm16k;
+  const prep = preparePcmForSpeechRecognition(capped, 16000);
+  if (prep.silent) {
+    throw new Error("No speech detected in the first 90s of audio — local transcript skipped");
+  }
+  const trimmed = prep.samples;
+
+  let useWebGpu = false;
+  if (device === "webgpu") {
+    useWebGpu = true;
+  } else if (device === "wasm") {
+    useWebGpu = false;
+  } else {
+    onProgress("Checking local GPU acceleration...");
+    const probe = await probeWebGpuAdapter();
+    useWebGpu = Boolean(probe.webgpu);
+  }
+  const initialDevice = useWebGpu ? "webgpu" : "wasm";
+  const initialDtype = initialDevice === "webgpu" ? "fp16" : "q8";
 
   return new Promise((resolve, reject) => {
     const worker = new Worker("./ai-worker.js", { type: "module" });
-    const reqId = `${Date.now()}`;
+    const reqId = `speech-${Date.now()}-${speechWorkerSeq++}`;
     const t0 = performance.now();
+    let settled = false;
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      worker.terminate();
+      reject(err instanceof Error ? err : new Error(String(err)));
+    };
 
     worker.addEventListener("message", (e) => {
       const msg = e.data || {};
+      if (settled) return;
       if (msg.type === "progress") {
-        onProgress(`Downloading AI speech model (${msg.progress}%)...`);
+        const downloadMb = initialDtype === "fp16" ? model.fp16DownloadMb : model.q8DownloadMb;
+        const loadedMb = Number(msg.loadedMb || 0);
+        const amount =
+          loadedMb > 0
+            ? `${loadedMb.toFixed(1)} MB loaded`
+            : `${Math.max(0, Math.min(100, Number(msg.progress) || 0))}%`;
+        onProgress(`Loading ${model.shortLabel} model (${amount} · ~${downloadMb} MB first run, cached after)...`);
       } else if (msg.type === "status") {
-        onProgress(msg.message);
+        onProgress(msg.message || "Preparing local speech recognition...");
       } else if (msg.type === "result") {
+        settled = true;
         worker.terminate();
         const elapsedSec = Number(((performance.now() - t0) / 1000).toFixed(2));
+        const loadSec = Number(((Number(msg.loadMs) || 0) / 1000).toFixed(2));
+        const inferSec = Number(((Number(msg.inferMs) || 0) / 1000).toFixed(2));
+        const resolvedDevice = String(msg.device || initialDevice);
+        const resolvedDtype = String(msg.dtype || initialDtype);
         const text = msg.text || "";
+        const adjustedChunks = offsetSpeechChunks(msg.chunks || [], prep.startSec);
         const words = text.split(/\s+/).filter(Boolean).length;
-        const analyzedDur = Math.min(90, Math.max(1, durationSec));
-        const realWpm = words > 0 ? Math.round((words / analyzedDur) * 60) : 0;
-        const srt = chunksToSrt(msg.chunks, text, analyzedDur);
+        const speechDur = Math.max(1, prep.speechDurationSec);
+        const realWpm = words > 0 ? Math.round((words / speechDur) * 60) : 0;
+        const videoDur = Math.max(1, Number(durationSec) || speechDur);
+        const fallbackEndSec = Math.min(videoDur, prep.endSec || speechDur);
+        const srt = chunksToSrt(adjustedChunks, text, fallbackEndSec);
+        const engineTag = resolvedDevice === "webgpu" ? "WebGPU fp16" : "WASM q8";
         resolve({
           text,
-          chunks: msg.chunks || [],
+          chunks: adjustedChunks,
           srt,
           realWpm,
           wordCount: words,
           elapsedSec,
-          engine: `Whisper Tiny (${dtype}, ${device})`,
+          loadSec,
+          inferSec,
+          engine: `${model.label} (${engineTag})`,
+          engineTag,
+          engineShort: `${model.engineTag} · ${resolvedDevice === "webgpu" ? "WebGPU" : "WASM"}`,
+          modelId: model.modelId,
+          modelKey: model.id,
+          modelLabel: model.label,
+          device: resolvedDevice,
+          dtype: resolvedDtype,
+          trimmedSec: prep.trimmedSec,
+          speechDurationSec: prep.speechDurationSec,
+          audioStartSec: prep.startSec,
+          fallbackFromWebGpu: initialDevice === "webgpu" && resolvedDevice === "wasm",
         });
       } else if (msg.type === "error") {
-        worker.terminate();
-        reject(new Error(msg.message));
+        fail(new Error(msg.message || "On-device Whisper failed to run"));
       }
     });
 
     worker.addEventListener("error", (err) => {
-      worker.terminate();
-      reject(new Error(err?.message || "AI Worker execution failed"));
+      fail(new Error(err?.message || "AI Worker execution failed"));
     });
 
-    worker.postMessage({ id: reqId, pcm16k: capped, dtype, device });
+    worker.postMessage(
+      {
+        id: reqId,
+        pcm16k: trimmed,
+        modelId: model.modelId,
+        modelLabel: model.shortLabel,
+        dtype: initialDtype,
+        device: initialDevice,
+        language: model.language || null,
+        task: model.task || null,
+      },
+      [trimmed.buffer],
+    );
   });
 }

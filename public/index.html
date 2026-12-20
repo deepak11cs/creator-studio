@@ -52,7 +52,7 @@
           "name": "Creator Studio",
           "applicationCategory": "BusinessApplication",
           "operatingSystem": "Android, Web, Windows, macOS, Linux",
-          "softwareVersion": "0.29.0",
+          "softwareVersion": "0.30.0",
           "url": "https://deepak11cs.github.io/creator-studio/",
           "sameAs": "https://github.com/deepak11cs/creator-studio",
           "image": "https://deepak11cs.github.io/creator-studio/icons/icon-512.png",
@@ -225,6 +225,15 @@
                   <span id="ai-status-pill" class="pill">Ready</span>
                 </div>
                 <div id="ai-estimate-line" class="muted" style="font-size:0.78rem"></div>
+                <div class="speech-model-row">
+                  <label for="speech-model-select" style="font-size:0.78rem;font-weight:600">Whisper model</label>
+                  <select id="speech-model-select" aria-label="On-device Whisper speech model" style="font-size:0.78rem">
+                    <option value="tiny-en" selected>Whisper Tiny · English — fastest (~40 MB once)</option>
+                    <option value="base-en">Whisper Base · English — more accurate (~75 MB once, ~2x slower)</option>
+                    <option value="tiny-multi">Whisper Tiny · Multilingual — auto language (~40 MB once)</option>
+                  </select>
+                </div>
+                <div id="speech-model-hint" class="muted" style="font-size:0.74rem"></div>
                 <label class="inline-check" style="margin:2px 0;font-size:0.78rem">
                   <input id="auto-srt-toggle" type="checkbox" checked />
                   <span>Auto-generate local transcript &amp; <code>.srt</code> captions when video is attached</span>
@@ -601,7 +610,7 @@
         <div id="accounts-list" class="card-stack"></div>
 
         <details class="panel-card" style="margin-top:16px">
-          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.29.0</span></summary>
+          <summary style="cursor:pointer;font-weight:600">App &amp; Backups <span id="app-version-pill" class="pill">v0.30.0</span></summary>
           <p class="muted" style="margin-top:8px">Export or restore your schedules and templates (tokens are never included in backups), or check for app updates.</p>
           <div class="form-actions" style="margin-top:10px">
             <button id="check-update-btn" class="btn btn-secondary btn-sm" type="button">Check for Updates</button>

@@ -35,17 +35,20 @@ import {
   suggestSelectableTags,
 } from "./reach.js";
 import {
+  SPEECH_MODELS,
   analyzePublishedVideoAudit,
   analyzeVideoLocally,
   buildDraftSrtFromText,
   estimateAnalysisDuration,
+  getSpeechModelConfig,
   parseIsoDurationToSeconds,
+  probeWebGpuAdapter,
   runOnDeviceSpeechAI,
   scoreRemoteImageFrames,
   srtToPlainText,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.29.0";
+const APP_VERSION = "0.30.0";
 const PAGE_SIZE = 10;
 
 const state = {
@@ -69,6 +72,10 @@ const state = {
   previewObjectUrl: null,
   attachedVideoBlob: null,
   attachedFileName: "",
+  speechModel: "tiny-en",
+  speechCompute: { webgpu: false, reason: "probing" },
+  estimateFile: null,
+  estimateDurationHint: 60,
   lastAnalysis: null,
   selectedFrameUrl: "",
   selectedFrameComposition: null,
@@ -197,10 +204,39 @@ function captureCurrentVideoShotDataUrl(videoEl, contentKind = "video") {
   };
 }
 
+const SPEECH_MODEL_STORAGE_KEY = "cs_speech_model";
+
+function getSelectedSpeechModelId() {
+  const el = $("speech-model-select");
+  const raw = el?.value || state.speechModel || "tiny-en";
+  return getSpeechModelConfig(raw).id;
+}
+
+function updateSpeechModelHint() {
+  const hint = $("speech-model-hint");
+  if (!hint) return;
+  const model = getSpeechModelConfig(getSelectedSpeechModelId());
+  hint.textContent =
+    `${model.accuracy} First run loads ~${model.q8DownloadMb} MB once on WASM ` +
+    `(~${model.fp16DownloadMb} MB on WebGPU); browser-cached after. 90s audio cap, silence auto-trimmed.`;
+}
+
+function formatSpeechResultStatus(aiRes) {
+  const timing =
+    aiRes.loadSec >= 1.5
+      ? `load ${aiRes.loadSec}s + transcribe ${aiRes.inferSec}s`
+      : `transcribe ${aiRes.inferSec ?? aiRes.elapsedSec}s`;
+  const bits = [timing];
+  if (aiRes.realWpm) bits.push(`${aiRes.realWpm} WPM`);
+  if (aiRes.engineShort || aiRes.engine) bits.push(aiRes.engineShort || aiRes.engine);
+  return `AI done in ${aiRes.elapsedSec}s (${bits.join(" · ")})`;
+}
+
 async function runAutoVideoAndSrtPipeline({
   blob,
   contentKind = "video",
   autoSrt = true,
+  speechModel = null,
   onProgress = () => {},
   onAnalysisDone = async () => {},
   onSrtDone = async () => {},
@@ -217,6 +253,7 @@ async function runAutoVideoAndSrtPipeline({
   try {
     const aiRes = await runOnDeviceSpeechAI(analysis.pcm16k, {
       durationSec: analysis.durationSec || 60,
+      modelId: speechModel || getSelectedSpeechModelId(),
       onProgress,
     });
     await onSrtDone(analysis, aiRes);
@@ -623,19 +660,29 @@ function refreshVideoEstimate(fileOrBlob, durationHintSec = 60) {
   const estEl = $("ai-estimate-line");
   if (!box || !estEl) return;
   if (!fileOrBlob) {
+    state.estimateFile = null;
     box.classList.add("hidden");
     return;
   }
+  state.estimateFile = fileOrBlob;
+  state.estimateDurationHint = Number(durationHintSec || 60);
   box.classList.remove("hidden");
+  const hasWebGpu = Boolean(state.speechCompute?.webgpu);
   const est = estimateAnalysisDuration({
     fileSizeBytes: fileOrBlob.size || 0,
-    durationSec: state.lastAnalysis?.durationSec || durationHintSec,
+    durationSec: state.lastAnalysis?.durationSec || state.estimateDurationHint,
     hardwareConcurrency: navigator.hardwareConcurrency || 4,
     deviceMemory: navigator.deviceMemory || 4,
-    hasWebGpu: Boolean(navigator.gpu),
+    hasWebGpu,
+    speechModel: getSelectedSpeechModelId(),
+    userAgent: navigator.userAgent || "",
   });
+  const gpuNote =
+    state.speechCompute?.reason && !hasWebGpu && /adapter|probe|failed/i.test(state.speechCompute.reason)
+      ? " · WebGPU adapter not found → using WASM"
+      : "";
   estEl.textContent =
-    `Estimated time — Fast Voice + Visual scan: ${est.fastEstimateLabel} · Deep Whisper AI (.srt): ${est.aiEstimateLabel}` +
+    `Estimated time — Fast Voice + Visual scan: ${est.fastEstimateLabel} · Whisper AI (.srt): ${est.aiEstimateLabel}${gpuNote}` +
     (est.lowMemoryWarning ? ` (${est.lowMemoryWarning})` : "");
 }
 
@@ -1897,7 +1944,7 @@ async function applyOptimizerSrt(a, aiRes) {
   $("opt-download-srt-btn")?.classList.remove("hidden");
   if (aiRes.wordCount) {
     $("opt-ai-status").textContent =
-      `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM) in ${aiRes.elapsedSec}s`;
+      `AI transcribed ${aiRes.wordCount} words (${aiRes.realWpm} WPM · ${aiRes.engineShort || aiRes.engine}) in ${aiRes.elapsedSec}s`;
   }
   renderThumbnailRecommendations({
     barEl: $("opt-thumb-rec-bar"),
@@ -1924,6 +1971,7 @@ async function runOptimizerScan(file, runSrt) {
       blob: file,
       contentKind: $("opt-kind")?.value || "video",
       autoSrt: runSrt,
+      speechModel: getSelectedSpeechModelId(),
       onProgress: (m) => {
         $("opt-ai-status").textContent = m;
       },
@@ -1934,7 +1982,9 @@ async function runOptimizerScan(file, runSrt) {
       },
     });
     if (aiRes) {
-      showToast(`Local .srt captions & AI-styled thumbnail ready (${aiRes.elapsedSec}s)`);
+      showToast(
+        `Local .srt captions & AI-styled thumbnail ready (${aiRes.elapsedSec}s · ${aiRes.engineShort || aiRes.engine})`,
+      );
     } else if (!runSrt) {
       showToast(`Voice & ${analysis.sampledFrames?.length || 1} screens scanned (${analysis.elapsedSec}s)`);
     }
@@ -2238,6 +2288,32 @@ function downloadTextFile(filename, content, mime = "application/json") {
 }
 
 function wireEvents() {
+  try {
+    const savedModel = localStorage.getItem(SPEECH_MODEL_STORAGE_KEY);
+    if (savedModel && SPEECH_MODELS[savedModel] && $("speech-model-select")) {
+      $("speech-model-select").value = savedModel;
+      state.speechModel = savedModel;
+    }
+  } catch {}
+  updateSpeechModelHint();
+  $("speech-model-select")?.addEventListener("change", (e) => {
+    const model = getSpeechModelConfig(e.target.value);
+    state.speechModel = model.id;
+    try {
+      localStorage.setItem(SPEECH_MODEL_STORAGE_KEY, model.id);
+    } catch {}
+    updateSpeechModelHint();
+    if (state.estimateFile || state.attachedVideoBlob) {
+      refreshVideoEstimate(state.estimateFile || state.attachedVideoBlob, state.estimateDurationHint || 60);
+    }
+  });
+  probeWebGpuAdapter().then((probe) => {
+    state.speechCompute = probe;
+    if (state.estimateFile || state.attachedVideoBlob) {
+      refreshVideoEstimate(state.estimateFile || state.attachedVideoBlob, state.estimateDurationHint || 60);
+    }
+  });
+
   $("active-account-select").addEventListener("change", (e) => {
     state.activeAccountId = e.target.value || "all";
     state.queuePage = 1;
@@ -2707,6 +2783,7 @@ function wireEvents() {
         blob,
         contentKind: $("post-kind").value,
         autoSrt: runSrt,
+        speechModel: getSelectedSpeechModelId(),
         onProgress: (msg) => {
           pill.textContent = msg;
         },
@@ -2719,9 +2796,11 @@ function wireEvents() {
         },
       });
       if (aiRes) {
-        pill.textContent = `AI done in ${aiRes.elapsedSec}s (${aiRes.realWpm} WPM)`;
+        pill.textContent = formatSpeechResultStatus(aiRes);
         pill.className = "pill pill-ok";
-        showToast(`Local transcript, .srt & AI thumbnail ready (${aiRes.elapsedSec}s)`);
+        showToast(
+          `Local transcript, .srt & AI thumbnail ready (${aiRes.elapsedSec}s · ${aiRes.engineShort || aiRes.engine})`,
+        );
       } else if (!runSrt) {
         pill.textContent = `Done in ${analysis.elapsedSec}s`;
         pill.className = "pill pill-ok";
@@ -2756,14 +2835,17 @@ function wireEvents() {
       }
       const aiRes = await runOnDeviceSpeechAI(state.lastAnalysis.pcm16k, {
         durationSec: state.lastAnalysis.durationSec || 60,
+        modelId: getSelectedSpeechModelId(),
         onProgress: (msg) => {
           pill.textContent = msg;
         },
       });
       await applyComposeSrt(state.lastAnalysis, aiRes);
-      pill.textContent = `AI done in ${aiRes.elapsedSec}s (${aiRes.realWpm} WPM)`;
+      pill.textContent = formatSpeechResultStatus(aiRes);
       pill.className = "pill pill-ok";
-      showToast(`Whisper AI finished (${aiRes.elapsedSec}s) — transcript, .srt & thumbnail updated`);
+      showToast(
+        `Whisper AI finished (${aiRes.elapsedSec}s · ${aiRes.engineShort || aiRes.engine}) — transcript, .srt & thumbnail updated`,
+      );
     } catch (err) {
       pill.textContent = "AI Unavailable";
       pill.className = "pill pill-warn";
@@ -3325,12 +3407,15 @@ function wireEvents() {
       }
       const aiRes = await runOnDeviceSpeechAI(state.opt.localAnalysis.pcm16k, {
         durationSec: state.opt.localAnalysis.durationSec || 60,
+        modelId: getSelectedSpeechModelId(),
         onProgress: (m) => {
           $("opt-ai-status").textContent = m;
         },
       });
       await applyOptimizerSrt(state.opt.localAnalysis, aiRes);
-      showToast(`Generated .srt captions, spoken hook & AI-styled thumbnail in ${aiRes.elapsedSec}s`);
+      showToast(
+        `Generated .srt captions, spoken hook & AI-styled thumbnail in ${aiRes.elapsedSec}s (${aiRes.engineShort || aiRes.engine})`,
+      );
     } catch (err) {
       $("opt-ai-status").textContent = err.message;
       showToast(err.message, true);

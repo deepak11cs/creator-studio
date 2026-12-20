@@ -854,6 +854,8 @@ input[type="file"] { overflow: hidden; text-overflow: ellipsis; white-space: now
 .post-card, .account-card, .plan-box, .ai-box, #upload-status { overflow-wrap: anywhere; }
 .tag-chip { max-width: 100%; overflow-wrap: anywhere; white-space: normal; text-align: left; }
 .media-upload-row > * { min-width: 0; max-width: 100%; }
+.speech-model-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.speech-model-row select { flex: 1 1 200px; min-width: 0; max-width: 100%; }
 .media-preview video { width: 100%; height: auto; max-height: 260px; }
 .thumb-preview { max-width: min(340px, 100%); }
 .thumb-preview.is-short { max-width: min(210px, 100%); }
