@@ -173,14 +173,14 @@ export function estimateAnalysisDuration({
 
   const downloadMb = hasWebGpu ? model.fp16DownloadMb : model.q8DownloadMb;
   const deviceLabel = hasWebGpu ? "WebGPU fp16" : "WASM q8";
-  const capNote = dur > 90 ? "first 90s capped" : "silence auto-trimmed";
+  const capNote = dur > 90 ? "first 300s capped" : "silence auto-trimmed";
   const downloadNote = `first run +~${downloadMb} MB model download, browser-cached after`;
 
   let lowMemoryWarning = "";
   if (ramGb <= 2) {
     lowMemoryWarning =
       model.id === "tiny-en"
-        ? "Low-RAM device (<=2 GB): keeping q8 + 90s audio cap; close other tabs for faster inference."
+        ? "Low-RAM device (<=2 GB): keeping q8 + 300s audio cap; close other tabs for faster inference."
         : "Low-RAM device (<=2 GB): Base model may be very slow — Tiny English is recommended.";
   }
 
@@ -1059,7 +1059,7 @@ export async function runOnDeviceSpeechAI(
   const model = getSpeechModelConfig(modelId);
 
   // Cap audio sent to Whisper at 90s (~5.7 MB Float32Array) so mobile tabs never OOM
-  const capped = pcm16k.length > 16000 * 90 ? pcm16k.slice(0, 16000 * 90) : pcm16k;
+  const capped = pcm16k.length > 16000 * 300 ? pcm16k.slice(0, 16000 * 300) : pcm16k;
   const prep = preparePcmForSpeechRecognition(capped, 16000);
   if (prep.silent) {
     throw new Error("No speech detected in the first 90s of audio — local transcript skipped");
@@ -1117,7 +1117,8 @@ export async function runOnDeviceSpeechAI(
         const adjustedChunks = offsetSpeechChunks(msg.chunks || [], prep.startSec);
         const words = text.split(/\s+/).filter(Boolean).length;
         const speechDur = Math.max(1, prep.speechDurationSec);
-        const realWpm = words > 0 ? Math.round((words / speechDur) * 60) : 0;
+        const origDur = Math.max(1, prep.originalDurationSec || speechDur);
+        const realWpm = words > 0 ? Math.round((words / origDur) * 60) : 0;
         const videoDur = Math.max(1, Number(durationSec) || speechDur);
         const fallbackEndSec = Math.min(videoDur, prep.endSec || speechDur);
         const srt = chunksToSrt(adjustedChunks, text, fallbackEndSec);
