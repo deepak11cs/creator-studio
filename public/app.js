@@ -1958,8 +1958,14 @@ async function submitPost(publishImmediately) {
 	const thumbStyle = $("thumb-style")?.value || "proof-card";
 	const categoryId = $("post-category").value || "27";
 	let thumbnailDataUrl = $("post-thumbnail-data").value;
-	if (!thumbnailDataUrl && title) {
-		thumbnailDataUrl = await generateComposeThumbnail();
+	// Ensure thumbnail exists for new video uploads
+	if (!thumbnailDataUrl) {
+		const titleInput = $("post-title").value.trim();
+		if (titleInput) {
+			thumbnailDataUrl = await generateComposeThumbnail();
+		} else {
+			showToast("Add a video title first to generate a thumbnail", true);
+		}
 	}
 	const playlists = getSelectedPlaylists();
 	const playlistId = playlists[0]?.id || "";
