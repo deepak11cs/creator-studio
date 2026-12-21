@@ -376,7 +376,23 @@ export function preparePcmForSpeechRecognition(
 			if (r > winPeak) winPeak = r;
 		}
 		if (winPeak > 0 && winCount > 0) {
-			const threshold = Math.max(0.0025, winPeak * 0.06);
+			// Use robust percentiles instead of the absolute loudest window: a
+			// short loud intro/SFX/plosive must not raise the threshold above
+			// normal speech and trim the rest of the video away.
+			const sortedRms = Array.from(winRms).sort((a, b) => a - b);
+			const pct = (p) =>
+				sortedRms[
+					Math.min(
+						sortedRms.length - 1,
+						Math.max(0, Math.floor((sortedRms.length - 1) * p)),
+					)
+				] || 0;
+			const noiseFloor = pct(0.1);
+			const speechRef = pct(0.6);
+			const threshold = Math.max(
+				0.0015,
+				Math.min(speechRef * 0.5, Math.max(noiseFloor * 2.5, speechRef * 0.04)),
+			);
 			let first = -1;
 			let last = -1;
 			for (let w = 0; w < winCount; w++) {

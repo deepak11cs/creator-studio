@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   buildCuesFromChunkText,
+  buildFixedChunks,
   buildSpeechChunks,
   cleanTranscriptText,
   mergeAdjacentCues,
@@ -72,6 +73,27 @@ test("builds silence-aware speech chunks within the max chunk duration", () => {
     assert.ok(chunk.durationSec <= 28.01, `duration=${chunk.durationSec}`);
   }
   assert.equal(buildSpeechChunks(new Float32Array(sr * 3), sr).length, 0);
+
+  // A loud intro/SFX must not mask quieter speech for the rest of the video.
+  const loudThenQuiet = new Float32Array(sr * 20);
+  for (let i = 0; i < sr * 1.5; i++) {
+    loudThenQuiet[i] = 0.9 * Math.sin((2 * Math.PI * 440 * i) / sr);
+  }
+  for (let i = sr * 2; i < sr * 19; i++) {
+    loudThenQuiet[i] = 0.02 * Math.sin((2 * Math.PI * 300 * i) / sr);
+  }
+  const loudChunks = buildSpeechChunks(loudThenQuiet, sr);
+  assert.ok(loudChunks.length >= 1, `chunks=${loudChunks.length}`);
+  assert.ok(
+    loudChunks[loudChunks.length - 1].endSec >= 18.5,
+    `lastEnd=${loudChunks[loudChunks.length - 1].endSec}`,
+  );
+
+  const fixed = buildFixedChunks(new Float32Array(sr * 75), sr, 28);
+  assert.equal(fixed.length, 3);
+  assert.equal(fixed[0].startSec, 0);
+  assert.equal(fixed[2].endSec, 75);
+  for (const chunk of fixed) assert.ok(chunk.durationSec <= 28.01);
 });
 
 test("builds and merges chunk cues without overlaps or duplicate text", () => {

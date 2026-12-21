@@ -1,6 +1,7 @@
 // Isolated Web Worker for on-device Whisper inference (WASM q8 + WebGPU fp16 with WASM fallback)
 import {
 	buildCuesFromChunkText,
+	buildFixedChunks,
 	buildSpeechChunks,
 	cleanTranscriptText,
 	mergeAdjacentCues,
@@ -218,15 +219,7 @@ self.addEventListener("message", async (e) => {
 			const builtChunks = buildSpeechChunks(pcm16k, 16000);
 			const workChunks = builtChunks.length
 				? builtChunks
-				: [
-						{
-							startSample: 0,
-							endSample: pcm16k.length,
-							startSec: 0,
-							endSec: pcm16k.length / 16000,
-							durationSec: pcm16k.length / 16000,
-						},
-					];
+				: buildFixedChunks(pcm16k, 16000, 28);
 
 			const textParts = [];
 			const cueChunks = [];

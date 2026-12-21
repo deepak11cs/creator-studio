@@ -14,6 +14,7 @@ const SHELL_ASSETS = [
   "./publishers.js",
   "./reach.js",
   "./analyzer.js",
+  "./speech-utils.js",
   "./ai-worker.js",
   "./oauth-callback.html",
   "./manifest.webmanifest",

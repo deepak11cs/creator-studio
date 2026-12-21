@@ -574,6 +574,25 @@ test("preprocesses speech audio: trims silence, peak-normalizes, detects silence
   assert.equal(longPrep.silent, false);
   assert.ok(longPrep.speechDurationSec <= 45.01);
 
+  // Loud leading transient + quiet speech: trim must keep the whole speech span.
+  const loudIntroPcm = new Float32Array(sr * 20);
+  for (let i = 0; i < sr * 1.5; i++) {
+    loudIntroPcm[i] = 0.9 * Math.sin((2 * Math.PI * 440 * i) / sr);
+  }
+  for (let i = sr * 2; i < sr * 19; i++) {
+    loudIntroPcm[i] = 0.02 * Math.sin((2 * Math.PI * 300 * i) / sr);
+  }
+  const loudPrep = preparePcmForSpeechRecognition(loudIntroPcm, sr);
+  assert.equal(loudPrep.silent, false);
+  assert.ok(
+    loudPrep.endSec >= 18.9,
+    `loud intro trimmed speech to endSec=${loudPrep.endSec}`,
+  );
+  assert.ok(
+    loudPrep.speechDurationSec >= 18.5,
+    `speechDurationSec=${loudPrep.speechDurationSec}`,
+  );
+
   const srtNull = chunksToSrt([{ timestamp: [10, null], text: "Last line without end" }], "", 24);
   assert.match(srtNull, /00:00:10,000 --> 00:00:24,000/);
   assert.match(srtNull, /Last line without end/);

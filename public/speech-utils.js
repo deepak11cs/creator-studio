@@ -135,12 +135,22 @@ export function buildSpeechChunks(
 		rms[f] = Math.sqrt(sumSq / Math.max(1, end - start));
 	}
 	const sorted = Array.from(rms).sort((a, b) => a - b);
-	const noiseFloor = sorted[Math.floor(sorted.length * 0.2)] || 0;
+	const pct = (p) =>
+		sorted[
+			Math.min(
+				sorted.length - 1,
+				Math.max(0, Math.floor((sorted.length - 1) * p)),
+			)
+		] || 0;
+	const noiseFloor = pct(0.15);
+	const speechRef = pct(0.6);
 	const peak = sorted[sorted.length - 1] || 0;
 	if (peak < 0.01) return [];
+	// Anchor the speech threshold to a robust speech level rather than the
+	// loudest frame, so a loud intro/SFX cannot mask quieter speech later.
 	const threshold = Math.max(
-		0.004,
-		Math.min(peak * 0.5, Math.max(noiseFloor * 3.2, peak * 0.025)),
+		0.003,
+		Math.min(speechRef * 0.4, Math.max(noiseFloor * 1.8, speechRef * 0.06)),
 	);
 	const gapFrames = Math.max(1, Math.round(mergeGapSec / frameSec));
 	const padFrames = Math.max(0, Math.round(padSec / frameSec));
@@ -215,6 +225,31 @@ export function buildSpeechChunks(
 			cursor = cut;
 		}
 		pushRange(cursor, region.endSample);
+	}
+	return chunks;
+}
+
+export function buildFixedChunks(
+	samples,
+	sampleRate = 16000,
+	maxChunkSec = 28,
+) {
+	const n = samples?.length || 0;
+	if (!n) return [];
+	const maxSamples = Math.max(
+		sampleRate * 5,
+		Math.round(maxChunkSec * sampleRate),
+	);
+	const chunks = [];
+	for (let start = 0; start < n; start += maxSamples) {
+		const end = Math.min(n, start + maxSamples);
+		chunks.push({
+			startSample: start,
+			endSample: end,
+			startSec: Number((start / sampleRate).toFixed(3)),
+			endSec: Number((end / sampleRate).toFixed(3)),
+			durationSec: Number(((end - start) / sampleRate).toFixed(3)),
+		});
 	}
 	return chunks;
 }
