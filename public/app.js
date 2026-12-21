@@ -89,7 +89,7 @@ const state = {
 	previewObjectUrl: null,
 	attachedVideoBlob: null,
 	attachedFileName: "",
-	speechModel: "tiny-en",
+	speechModel: "base-en",
 	speechCompute: { webgpu: false, reason: "probing" },
 	estimateFile: null,
 	estimateDurationHint: 60,
@@ -241,7 +241,7 @@ const SPEECH_MODEL_STORAGE_KEY = "cs_speech_model";
 
 function getSelectedSpeechModelId() {
 	const el = $("speech-model-select");
-	const raw = el?.value || state.speechModel || "tiny-en";
+	const raw = el?.value || state.speechModel || "base-en";
 	return getSpeechModelConfig(raw).id;
 }
 
@@ -264,6 +264,15 @@ function updateSpeechModelHint() {
 			speedFactor: 2.1,
 			recommended: "Best all-around, videos with accents, longer content",
 		},
+		"small-en": {
+			label: "Whisper Small · English",
+			accuracy:
+				"Most accurate for accents, technical terms & long videos (~5.5x slower)",
+			sizeMb: 238,
+			speedFactor: 5.5,
+			recommended:
+				"Maximum accuracy, technical deep-dives, noisy or accented audio",
+		},
 		"tiny-multi": {
 			label: "Whisper Tiny · Multilingual",
 			accuracy: "Auto-detects language (Hindi, Hinglish, Spanish, etc.)",
@@ -272,10 +281,9 @@ function updateSpeechModelHint() {
 			recommended: "Multilingual content, mixed language videos",
 		},
 	};
-	const info = modelInfo[model.id] || modelInfo["tiny-en"];
+	const info = modelInfo[model.id] || modelInfo["base-en"];
 	const { label, accuracy, sizeMb, speedFactor, recommended } = info;
-	const capNote = model.id === "tiny-en" ? " (300s audio cap)" : "";
-	hint.textContent = `${label} — ${accuracy} Size: ~${sizeMb} MB · ${speedFactor}x speed${capNote}\n${recommended}`;
+	hint.textContent = `${label} — ${accuracy} Size: ~${sizeMb} MB · ${speedFactor}x speed · full audio up to 20 min\n${recommended}`;
 }
 
 function formatSpeechResultStatus(aiRes) {
@@ -3382,12 +3390,6 @@ function wireEvents() {
 			applyAutoComposeMetadata({ force: true });
 			showMediaPreview(file, saved.filename);
 			refreshVideoEstimate(file);
-			// Warn if video exceeds 90s Whisper cap
-			const vidDur =
-				state.lastAnalysis?.durationSec || state.estimateDurationHint || 60;
-			if (vidDur > 90) {
-				showToast(true);
-			}
 			const autoSrt = Boolean($("auto-srt-toggle")?.checked);
 			await runComposeScan(file, autoSrt, state.skipTranscriptUpload);
 		} catch (err) {

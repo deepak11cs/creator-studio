@@ -37,10 +37,12 @@ import {
   NICHE_PRESETS,
   appendPlaylistsToDescription,
   buildPreUploadActionPlan,
+  buildTranscriptSummary,
   computeTextSpacing,
   detectNicheCategory,
   evaluateReachScore,
   extractThumbnailPunchline,
+  extractTranscriptTakeaways,
   generateAutoMetadata,
   generateOptimalMetadata,
   generateThumbnailVariations,
@@ -52,6 +54,7 @@ import {
   suggestSelectableTags,
 } from "../public/reach.js";
 import {
+  MAX_SPEECH_AUDIO_SECONDS,
   SPEECH_MODELS,
   analyzeFrameComposition,
   analyzePublishedVideoAudit,
@@ -334,8 +337,9 @@ test("includes SEO files, AI discovery files, and zero Meta/Instagram keys", () 
   assert.match(html, /id="post-playlist-picker"/);
   assert.match(html, /id="new-playlist-form"/);
   assert.match(html, /id="speech-model-select"/);
+  assert.match(html, /value="base-en" selected/);
+  assert.match(html, /value="small-en"/);
   assert.match(html, /value="tiny-en"/);
-  assert.match(html, /value="base-en"/);
   assert.match(html, /value="tiny-multi"/);
   assert.doesNotMatch(html, /id="post-playlist"/);
   assert.doesNotMatch(html, /id="post-title"[^>]*required/);
@@ -439,8 +443,8 @@ test("runs local voice DSP metrics, SRT formatting, duration estimates, and reac
   assert.match(est.fastEstimateLabel, /offline/);
   assert.equal(est.recommendedDtype, "q8");
   assert.match(est.aiEstimateLabel, /WASM q8/);
-  assert.match(est.aiEstimateLabel, /Tiny/);
-  assert.match(est.aiEstimateLabel, /~40 MB/);
+  assert.match(est.aiEstimateLabel, /Base/);
+  assert.match(est.aiEstimateLabel, /~75 MB/);
   assert.match(est.lowMemoryWarning, /Low-RAM/);
 
   const tinyEst = estimateAnalysisDuration({
@@ -479,19 +483,22 @@ test("runs local voice DSP metrics, SRT formatting, duration estimates, and reac
   assert.match(gpuEst.aiEstimateLabel, /~75 MB/);
 
   const longEst = estimateAnalysisDuration({
-    durationSec: 300,
+    durationSec: 1500,
     hardwareConcurrency: 4,
     deviceMemory: 4,
     hasWebGpu: false,
     speechModel: "tiny-en",
     userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile",
   });
-  assert.match(longEst.aiEstimateLabel, /first 90s capped/);
+  assert.equal(MAX_SPEECH_AUDIO_SECONDS, 1200);
+  assert.match(longEst.aiEstimateLabel, /first 20 min capped/);
   assert.match(longEst.aiEstimateLabel, /browser-cached after/);
-  assert.equal(Object.keys(SPEECH_MODELS).length, 3);
+  assert.equal(Object.keys(SPEECH_MODELS).length, 4);
   assert.equal(getSpeechModelConfig("base-en").modelId, "Xenova/whisper-base.en");
+  assert.equal(getSpeechModelConfig("small-en").modelId, "Xenova/whisper-small.en");
   assert.equal(getSpeechModelConfig("tiny-multi").modelId, "Xenova/whisper-tiny");
-  assert.equal(getSpeechModelConfig("unknown").id, "tiny-en");
+  assert.equal(getSpeechModelConfig("unknown").id, "base-en");
+  assert.equal(getSpeechModelConfig().id, "base-en");
 
   // 4 seconds @ 16kHz: 2s silence, then 2s speech-band sine wave (~350Hz tone modulation)
   const sr = 16000;
@@ -560,7 +567,7 @@ test("preprocesses speech audio: trims silence, peak-normalizes, detects silence
   assert.deepEqual(shifted[0].timestamp, [1.5, 4]);
   assert.deepEqual(shifted[1].timestamp, [4, null]);
 
-  // 90s cap is applied on 45s+ trimmed speech and null chunk end falls back to speech end
+  // Full-video audio prep is applied to 45s+ speech and null chunk end falls back to speech end
   const longPcm = new Float32Array(sr * 45);
   for (let i = 0; i < longPcm.length; i++) longPcm[i] = 0.1 * Math.sin((2 * Math.PI * 220 * i) / sr);
   const longPrep = preparePcmForSpeechRecognition(longPcm, sr);
