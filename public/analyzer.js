@@ -1,5 +1,35 @@
 import { cleanTranscriptText, transcriptWords } from "./speech-utils.js";
 
+export function createAbortError(message = "Operation cancelled") {
+	if (typeof DOMException === "function") {
+		return new DOMException(message, "AbortError");
+	}
+	const err = new Error(message);
+	err.name = "AbortError";
+	return err;
+}
+
+export function isAbortError(err) {
+	return Boolean(err && (err.name === "AbortError" || err.code === 20));
+}
+
+function throwIfAborted(signal) {
+	if (signal?.aborted) throw createAbortError();
+}
+
+function yieldToMainThread() {
+	return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function emitProgress(onProgress, event) {
+	if (typeof onProgress !== "function") return;
+	const payload = { ...event };
+	payload.toString = () => payload.message || "";
+	try {
+		onProgress(payload);
+	} catch {}
+}
+
 export function parseIsoDurationToSeconds(iso) {
 	const m = String(iso || "").match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/i);
 	if (!m) return 0;
@@ -933,20 +963,43 @@ export function selectTopBestShots(
 
 export async function readVideoMetadataAndSample(
 	fileOrBlob,
-	{ maxSamples = 12 } = {},
+	{ maxSamples = 12, onProgress = () => {}, signal } = {},
 ) {
+	throwIfAborted(signal);
 	const url = URL.createObjectURL(fileOrBlob);
+	let video = null;
 	try {
-		const video = document.createElement("video");
+		video = document.createElement("video");
 		video.preload = "metadata";
 		video.muted = true;
 		video.playsInline = true;
 		video.src = url;
 
 		await new Promise((resolve, reject) => {
-			video.onloadedmetadata = resolve;
-			video.onerror = () =>
+			const cleanup = () => {
+				video.removeEventListener("loadedmetadata", onLoaded);
+				video.removeEventListener("error", onMediaError);
+				signal?.removeEventListener("abort", onAbort);
+			};
+			const onLoaded = () => {
+				cleanup();
+				resolve();
+			};
+			const onMediaError = () => {
+				cleanup();
 				reject(new Error("Could not decode local video metadata"));
+			};
+			const onAbort = () => {
+				cleanup();
+				reject(createAbortError());
+			};
+			if (signal?.aborted) {
+				onAbort();
+				return;
+			}
+			video.addEventListener("loadedmetadata", onLoaded);
+			video.addEventListener("error", onMediaError);
+			signal?.addEventListener("abort", onAbort, { once: true });
 		});
 
 		const durationSec = Number(video.duration || 0);
@@ -985,12 +1038,62 @@ export async function readVideoMetadataAndSample(
 		const tdh = height * thumbScale;
 		const sampledFrames = [];
 
-		for (let i = 0; i < sampleTimes.length; i++) {
-			const t = sampleTimes[i];
-			video.currentTime = t;
-			await new Promise((r) => {
-				video.onseeked = r;
+		const totalFrames = Math.max(0, maxSamples);
+		emitProgress(onProgress, {
+			stage: "frames",
+			label: "Frames & sharpness",
+			state: "active",
+			done: 0,
+			total: totalFrames,
+			remaining: totalFrames,
+			percent: 0,
+			message: `Sampling ${totalFrames} video frames...`,
+			detail: `0/${totalFrames} frames analyzed · ${totalFrames} remaining`,
+		});
+
+		const seekTo = (time) =>
+			new Promise((resolve, reject) => {
+				const cleanup = () => {
+					video.removeEventListener("seeked", onSeeked);
+					signal?.removeEventListener("abort", onAbort);
+				};
+				const onSeeked = () => {
+					cleanup();
+					resolve();
+				};
+				const onAbort = () => {
+					cleanup();
+					reject(createAbortError());
+				};
+				const safeTime = Math.max(
+					0,
+					Math.min(
+						Number.isFinite(time) ? time : 0,
+						Math.max(0, Number(video.duration || 0) - 0.05),
+					),
+				);
+				if (
+					Number.isFinite(time) &&
+					video.readyState >= 1 &&
+					Math.abs(video.currentTime - safeTime) < 0.001
+				) {
+					cleanup();
+					resolve();
+					return;
+				}
+				if (signal?.aborted) {
+					onAbort();
+					return;
+				}
+				video.addEventListener("seeked", onSeeked);
+				signal?.addEventListener("abort", onAbort, { once: true });
+				video.currentTime = safeTime;
 			});
+
+		for (let i = 0; i < sampleTimes.length; i++) {
+			throwIfAborted(signal);
+			const t = sampleTimes[i];
+			await seekTo(t);
 			ctx.drawImage(video, 0, 0, 160, 90);
 			const stats = computeFrameStats(ctx.getImageData(0, 0, 160, 90));
 			brightSum += stats.brightness;
@@ -1040,15 +1143,39 @@ export async function readVideoMetadataAndSample(
 				bestTime = t;
 				bestStats = stats;
 			}
+
+			const done = i + 1;
+			const remaining = Math.max(0, sampleTimes.length - done);
+			emitProgress(onProgress, {
+				stage: "frames",
+				label: "Frames & sharpness",
+				state: "active",
+				done,
+				total: totalFrames,
+				remaining,
+				percent: Math.round((done / totalFrames) * 100),
+				message: `Sampled frame ${done}/${totalFrames} (${t.toFixed(1)}s)...`,
+				detail: `${done}/${totalFrames} frames analyzed · ${remaining} remaining`,
+			});
+			await yieldToMainThread();
 		}
 
 		// Capture full best frame cleanly once (preserve vertical 9:16 resolution for vertical videos)
+		emitProgress(onProgress, {
+			stage: "frames",
+			label: "Frames & sharpness",
+			state: "active",
+			done: totalFrames,
+			total: totalFrames,
+			remaining: 0,
+			percent: 100,
+			message: "Capturing best frame & preview...",
+			detail: `${totalFrames}/${totalFrames} frames analyzed · building preview`,
+		});
+		throwIfAborted(signal);
+		await seekTo(bestTime);
 		const targetW = isPortrait ? 1080 : 1280;
 		const targetH = isPortrait ? 1920 : 720;
-		video.currentTime = bestTime;
-		await new Promise((r) => {
-			video.onseeked = r;
-		});
 		const fullCanvas = document.createElement("canvas");
 		fullCanvas.width = targetW;
 		fullCanvas.height = targetH;
@@ -1062,6 +1189,18 @@ export async function readVideoMetadataAndSample(
 		const bestFrameDataUrl = fullCanvas.toDataURL("image/jpeg", 0.9);
 		const topShots = selectTopBestShots(sampledFrames, 5, durationSec);
 		if (topShots[0]) topShots[0].dataUrl = bestFrameDataUrl;
+
+		emitProgress(onProgress, {
+			stage: "frames",
+			label: "Frames & sharpness",
+			state: "done",
+			done: totalFrames,
+			total: totalFrames,
+			remaining: 0,
+			percent: 100,
+			message: "Frames & sharpness analysis complete",
+			detail: `${totalFrames}/${totalFrames} frames analyzed`,
+		});
 
 		return {
 			durationSec: Number(durationSec.toFixed(1)),
@@ -1079,11 +1218,18 @@ export async function readVideoMetadataAndSample(
 						safeVerticalZone: bestStats.safeVerticalZone,
 						focusPoint: bestStats.focusPoint,
 						dominantTone: bestStats.dominantTone,
-						avgSaturation: bestStats.avgSaturation,
 					}
 				: null,
 		};
 	} finally {
+		if (video) {
+			try {
+				video.pause();
+			} catch {}
+			try {
+				video.removeAttribute("src");
+			} catch {}
+		}
 		URL.revokeObjectURL(url);
 	}
 }
@@ -1203,21 +1349,69 @@ export async function scoreRemoteImageFrames(
 export async function extractMono16kAudio(
 	fileOrBlob,
 	maxSeconds = MAX_SPEECH_AUDIO_SECONDS,
+	{ signal, onProgress = () => {} } = {},
 ) {
+	throwIfAborted(signal);
 	const AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext;
-	if (!AudioCtx || !globalThis.OfflineAudioContext) return null;
-
+	if (!AudioCtx || !globalThis.OfflineAudioContext) {
+		emitProgress(onProgress, {
+			stage: "audio",
+			label: "Audio extraction",
+			state: "skipped",
+			done: 0,
+			total: 0,
+			remaining: 0,
+			percent: 100,
+			message: "Audio API unavailable — voice analysis skipped",
+			detail: "Skipped",
+		});
+		return null;
+	}
+	emitProgress(onProgress, {
+		stage: "audio",
+		label: "Audio extraction",
+		state: "active",
+		done: 0,
+		total: 3,
+		remaining: 3,
+		percent: 5,
+		message: "Decoding audio track...",
+		detail: "0/3 audio steps · 3 remaining",
+	});
 	const arrBuf = await fileOrBlob.arrayBuffer();
+	throwIfAborted(signal);
 	const tempCtx = new AudioCtx();
 	let decoded;
 	try {
 		decoded = await tempCtx.decodeAudioData(arrBuf);
 	} catch {
+		emitProgress(onProgress, {
+			stage: "audio",
+			label: "Audio extraction",
+			state: "skipped",
+			done: 0,
+			total: 0,
+			remaining: 0,
+			percent: 100,
+			message: "No decodable audio track found",
+			detail: "Skipped",
+		});
 		return null;
 	} finally {
 		await tempCtx.close().catch(() => {});
 	}
-
+	throwIfAborted(signal);
+	emitProgress(onProgress, {
+		stage: "audio",
+		label: "Audio extraction",
+		state: "active",
+		done: 1,
+		total: 3,
+		remaining: 2,
+		percent: 40,
+		message: "Resampling audio to 16 kHz mono...",
+		detail: "1/3 audio steps · 2 remaining",
+	});
 	const targetLen = Math.min(
 		decoded.length,
 		Math.round(maxSeconds * decoded.sampleRate),
@@ -1232,30 +1426,78 @@ export async function extractMono16kAudio(
 	src.connect(offline.destination);
 	src.start(0);
 	const rendered = await offline.startRendering();
+	throwIfAborted(signal);
+	emitProgress(onProgress, {
+		stage: "audio",
+		label: "Audio extraction",
+		state: "done",
+		done: 3,
+		total: 3,
+		remaining: 0,
+		percent: 100,
+		message: "Audio extraction complete",
+		detail: `3/3 audio steps · ${(outSamples / 16000).toFixed(1)} s audio`,
+	});
 	return new Float32Array(rendered.getChannelData(0));
 }
 
 export async function analyzeVideoLocally(
 	fileOrBlob,
-	{ contentKind = "video", onProgress = () => {} } = {},
+	{ contentKind = "video", onProgress = () => {}, signal } = {},
 ) {
 	const t0 = performance.now();
-	onProgress("Sampling video frames & sharpness...");
-	const vision = await readVideoMetadataAndSample(fileOrBlob);
-
-	onProgress("Analyzing voice activity, loudness & pacing...");
-	const pcm16k = await extractMono16kAudio(
-		fileOrBlob,
-		MAX_SPEECH_AUDIO_SECONDS,
-	);
+	throwIfAborted(signal);
+	const vision = await readVideoMetadataAndSample(fileOrBlob, {
+		onProgress,
+		signal,
+	});
+	throwIfAborted(signal);
+	emitProgress(onProgress, {
+		stage: "audio",
+		label: "Audio extraction",
+		state: "active",
+		done: 0,
+		total: 0,
+		remaining: 0,
+		percent: 0,
+		message: "Extracting 16 kHz mono audio...",
+		detail: "Waiting on audio extraction",
+	});
+	const pcm16k = await extractMono16kAudio(fileOrBlob, MAX_SPEECH_AUDIO_SECONDS, {
+		signal,
+		onProgress,
+	});
+	throwIfAborted(signal);
+	emitProgress(onProgress, {
+		stage: "voice",
+		label: "Voice & audio analysis",
+		state: "active",
+		done: 0,
+		total: 1,
+		remaining: 1,
+		percent: 0,
+		message: "Analyzing voice activity, loudness & pacing...",
+		detail: "Measuring speech coverage, WPM and loudness...",
+	});
+	await yieldToMainThread();
 	const voice = scoreVoiceAndAudioMetrics(pcm16k, 16000);
-
+	throwIfAborted(signal);
+	emitProgress(onProgress, {
+		stage: "voice",
+		label: "Voice & audio analysis",
+		state: "done",
+		done: 1,
+		total: 1,
+		remaining: 0,
+		percent: 100,
+		message: "Voice & audio analysis complete",
+		detail: `Voice ${voice.voiceCoveragePct ?? 0}% · ${voice.estimatedWpm ?? 0} WPM`,
+	});
 	const rec = buildAnalysisSuggestions({
 		...vision,
 		...voice,
 		contentKind,
 	});
-
 	const elapsedSec = Number(((performance.now() - t0) / 1000).toFixed(2));
 	return {
 		...vision,
@@ -1267,6 +1509,25 @@ export async function analyzeVideoLocally(
 }
 
 let speechWorkerSeq = 0;
+let speechWorker = null;
+let speechWorkerBusy = false;
+
+function getOrCreateSpeechWorker() {
+	if (!speechWorker) {
+		speechWorker = new Worker("./ai-worker.js", { type: "module" });
+	}
+	return speechWorker;
+}
+
+function resetSpeechWorker() {
+	if (speechWorker) {
+		try {
+			speechWorker.terminate();
+		} catch {}
+	}
+	speechWorker = null;
+	speechWorkerBusy = false;
+}
 
 export async function runOnDeviceSpeechAI(
 	pcm16k,
@@ -1275,24 +1536,49 @@ export async function runOnDeviceSpeechAI(
 		modelId = "base-en",
 		device = "auto",
 		onProgress = () => {},
+		signal,
 	} = {},
 ) {
 	if (!pcm16k || !pcm16k.length) {
 		throw new Error("No audio track found in attached video");
 	}
+	throwIfAborted(signal);
 	const model = getSpeechModelConfig(modelId);
+
+	emitProgress(onProgress, {
+		stage: "transcribe",
+		label: "Speech transcription",
+		state: "active",
+		done: 0,
+		total: 0,
+		remaining: 0,
+		percent: 0,
+		message: "Preparing audio for local speech recognition...",
+		detail: "Cleaning audio & trimming silence...",
+	});
 
 	// Cap audio sent to Whisper at 20 min (~76.8 MB Float32Array max).
 	const maxSamples = 16000 * MAX_SPEECH_AUDIO_SECONDS;
 	const capped =
 		pcm16k.length > maxSamples ? pcm16k.slice(0, maxSamples) : pcm16k;
 	const prep = preparePcmForSpeechRecognition(capped, 16000);
+	throwIfAborted(signal);
 	if (prep.silent) {
 		throw new Error(
 			"No speech detected in the audio — local transcript skipped",
 		);
 	}
-	const trimmed = prep.samples;
+	emitProgress(onProgress, {
+		stage: "transcribe",
+		label: "Speech transcription",
+		state: "done",
+		done: 1,
+		total: 1,
+		remaining: 0,
+		percent: 100,
+		message: "Audio prepared for Whisper",
+		detail: `Trimmed ${prep.trimmedSec}s · ${prep.speechDurationSec}s speech`,
+	});
 
 	let useWebGpu = false;
 	if (device === "webgpu") {
@@ -1300,48 +1586,209 @@ export async function runOnDeviceSpeechAI(
 	} else if (device === "wasm") {
 		useWebGpu = false;
 	} else {
-		onProgress("Checking local GPU acceleration...");
+		emitProgress(onProgress, {
+			stage: "gpu",
+			label: "Hardware check",
+			state: "active",
+			done: 0,
+			total: 1,
+			remaining: 1,
+			percent: 0,
+			message: "Checking local GPU acceleration...",
+			detail: "Probing WebGPU adapter...",
+		});
 		const probe = await probeWebGpuAdapter();
+		throwIfAborted(signal);
 		useWebGpu = Boolean(probe.webgpu);
+		emitProgress(onProgress, {
+			stage: "gpu",
+			label: "Hardware check",
+			state: "done",
+			done: 1,
+			total: 1,
+			remaining: 0,
+			percent: 100,
+			message: useWebGpu
+				? "WebGPU acceleration available"
+				: "Using WASM CPU (WebGPU unavailable)",
+			detail: probe.reason || (useWebGpu ? "webgpu" : "wasm"),
+		});
 	}
 	const initialDevice = useWebGpu ? "webgpu" : "wasm";
 	const initialDtype = initialDevice === "webgpu" ? "fp16" : "q8";
+	const trimmed = prep.samples;
+
+	if (speechWorkerBusy) {
+		throw new Error("Local speech recognition is already running");
+	}
 
 	return new Promise((resolve, reject) => {
-		const worker = new Worker("./ai-worker.js", { type: "module" });
+		const worker = getOrCreateSpeechWorker();
 		const reqId = `speech-${Date.now()}-${speechWorkerSeq++}`;
 		const t0 = performance.now();
 		let settled = false;
+		let loadReported = false;
+		let chunkTotal = 0;
+		let chunkDone = 0;
 
-		const fail = (err) => {
+		const cleanup = () => {
+			worker.removeEventListener("message", onMessage);
+			worker.removeEventListener("error", onWorkerError);
+			signal?.removeEventListener("abort", onAbort);
+		};
+		const finish = (fn, value) => {
 			if (settled) return;
 			settled = true;
-			worker.terminate();
-			reject(err instanceof Error ? err : new Error(String(err)));
+			cleanup();
+			speechWorkerBusy = false;
+			fn(value);
 		};
-
-		worker.addEventListener("message", (e) => {
-			const msg = e.data || {};
+		const fail = (err) => {
 			if (settled) return;
+			resetSpeechWorker();
+			finish(reject, err instanceof Error ? err : new Error(String(err)));
+		};
+		const onAbort = () => {
+			fail(createAbortError());
+		};
+		const onMessage = (e) => {
+			if (settled) return;
+			const msg = e.data || {};
 			if (msg.type === "progress") {
-				const downloadMb =
-					initialDtype === "fp16" ? model.fp16DownloadMb : model.q8DownloadMb;
-				const loadedMb = Number(msg.loadedMb || 0);
-				const amount =
-					loadedMb > 0
-						? `${loadedMb.toFixed(1)} MB loaded`
-						: `${Math.max(0, Math.min(100, Number(msg.progress) || 0))}%`;
-				onProgress(
-					`Loading ${model.shortLabel} model (${amount} · ~${downloadMb} MB first run, cached after)...`,
+				const pct = Math.max(
+					0,
+					Math.min(100, Math.round(Number(msg.progress) || 0)),
 				);
-			} else if (msg.type === "status") {
-				onProgress(msg.message || "Preparing local speech recognition...");
-			} else if (msg.type === "result") {
-				settled = true;
-				worker.terminate();
-				const elapsedSec = Number(((performance.now() - t0) / 1000).toFixed(2));
-				const loadSec = Number(((Number(msg.loadMs) || 0) / 1000).toFixed(2));
-				const inferSec = Number(((Number(msg.inferMs) || 0) / 1000).toFixed(2));
+				const downloadMb =
+					initialDtype === "fp16"
+						? model.fp16DownloadMb
+						: model.q8DownloadMb;
+				const loadedMb = Number(msg.loadedMb || 0);
+				const totalMb = Number(msg.totalMb) || downloadMb;
+				const remainingMb = Math.max(0, totalMb - loadedMb);
+				emitProgress(onProgress, {
+					stage: "load",
+					label: `Loading ${model.shortLabel} model`,
+					state: "active",
+					done: loadedMb,
+					total: totalMb,
+					remaining: Math.max(0, remainingMb),
+					percent: pct,
+					message: `Loading ${model.shortLabel} model (${loadedMb > 0 ? `${loadedMb.toFixed(1)} MB loaded` : `${pct}%`} · ~${downloadMb} MB first run, cached after)...`,
+					detail:
+						loadedMb > 0
+							? `${loadedMb.toFixed(1)}/${totalMb.toFixed(0)} MB loaded · ${remainingMb.toFixed(1)} MB remaining`
+							: `${pct}% downloaded · ${totalMb.toFixed(0)} MB total`,
+				});
+				return;
+			}
+			if (msg.type === "status") {
+				const phase = String(msg.phase || "");
+				if (phase === "load" || phase === "fallback") {
+					emitProgress(onProgress, {
+						stage: "load",
+						label: `Loading ${model.shortLabel} model`,
+						state: "active",
+						done: 0,
+						total: Number(msg.totalMb) || (initialDtype === "fp16" ? model.fp16DownloadMb : model.q8DownloadMb),
+						remaining: Number(msg.totalMb) || (initialDtype === "fp16" ? model.fp16DownloadMb : model.q8DownloadMb),
+						percent: 0,
+						message: msg.message || "Loading local model...",
+						detail: "Model loading — percent pending",
+					});
+					return;
+				}
+				if (phase === "infer") {
+					if (!loadReported) {
+						loadReported = true;
+						emitProgress(onProgress, {
+							stage: "load",
+							label: `Loading ${model.shortLabel} model`,
+							state: "done",
+							done: 1,
+							total: 1,
+							remaining: 0,
+							percent: 100,
+							message: `Model loaded in ${((Number(msg.loadMs) || 0) / 1000).toFixed(1)}s`,
+							detail: "Whisper pipeline ready",
+						});
+					}
+					if (msg.chunkCount) chunkTotal = msg.chunkCount;
+					if (msg.chunkIndex) {
+						if (msg.chunkDone) {
+							chunkDone = Math.max(chunkDone, msg.chunkIndex);
+						} else if (msg.chunkIndex > 1) {
+							chunkDone = msg.chunkIndex - 1;
+						}
+					}
+					const total = chunkTotal || 0;
+					const done = chunkDone;
+					const remaining = Math.max(0, total - done);
+					emitProgress(onProgress, {
+						stage: "transcribe",
+						label: "Speech transcription",
+						state: "active",
+						done,
+						total,
+						remaining,
+						percent: total ? Math.round((done / total) * 100) : 0,
+						message:
+							msg.message ||
+							`Transcribing chunks ${Math.min(done + 1, total || 1)}/${total || 1}...`,
+						detail: total
+							? `${done}/${total} chunks done · ${remaining} remaining`
+							: "Preparing transcription...",
+					});
+					return;
+				}
+				if (phase === "finalize") {
+					emitProgress(onProgress, {
+						stage: "transcribe",
+						label: "Speech transcription",
+						state: "done",
+						done: chunkTotal,
+						total: chunkTotal,
+						remaining: 0,
+						percent: 100,
+						message: "Speech transcription complete",
+						detail: `${chunkTotal}/${chunkTotal} chunks transcribed`,
+					});
+					emitProgress(onProgress, {
+						stage: "finalize",
+						label: "Transcript cleanup & .srt",
+						state: "active",
+						done: 0,
+						total: 1,
+						remaining: 1,
+						percent: 0,
+						message: msg.message || "Finalizing transcript...",
+						detail: "Merging caption timestamps...",
+					});
+					return;
+				}
+				emitProgress(onProgress, {
+					stage: "load",
+					label: `Loading ${model.shortLabel} model`,
+					state: "active",
+					done: 0,
+					total: 0,
+					remaining: 0,
+					percent: 0,
+					message: msg.message || "Preparing local speech recognition...",
+					detail: msg.message || "Preparing...",
+				});
+				return;
+			}
+			if (msg.type === "result") {
+				const elapsedSec = Number(
+					((performance.now() - t0) / 1000).toFixed(2),
+				);
+				const loadSec = Number(
+					((Number(msg.loadMs) || 0) / 1000).toFixed(2),
+				);
+				const inferSec = Number(
+					((Number(msg.inferMs) || 0) / 1000).toFixed(2),
+				);
 				const resolvedDevice = String(msg.device || initialDevice);
 				const resolvedDtype = String(msg.dtype || initialDtype);
 				const text = cleanTranscriptText(msg.text || "");
@@ -1362,7 +1809,7 @@ export async function runOnDeviceSpeechAI(
 				const srt = chunksToSrt(adjustedChunks, text, fallbackEndSec);
 				const engineTag =
 					resolvedDevice === "webgpu" ? "WebGPU fp16" : "WASM q8";
-				resolve({
+				const result = {
 					text,
 					chunks: adjustedChunks,
 					srt,
@@ -1388,16 +1835,37 @@ export async function runOnDeviceSpeechAI(
 					),
 					fallbackFromWebGpu:
 						initialDevice === "webgpu" && resolvedDevice === "wasm",
+				};
+				emitProgress(onProgress, {
+					stage: "finalize",
+					label: "Transcript cleanup & .srt",
+					state: "done",
+					done: 1,
+					total: 1,
+					remaining: 0,
+					percent: 100,
+					message: "Transcript cleanup & .srt complete",
+					detail: "SRT captions ready",
 				});
-			} else if (msg.type === "error") {
-				fail(new Error(msg.message || "On-device Whisper failed to run"));
+				finish(resolve, result);
+				return;
 			}
-		});
-
-		worker.addEventListener("error", (err) => {
+			if (msg.type === "error") {
+				fail(new Error(msg.message || "On-device Whisper failed to run"));
+				return;
+			}
+		};
+		const onWorkerError = (err) => {
 			fail(new Error(err?.message || "AI Worker execution failed"));
-		});
+		};
 
+		if (signal?.aborted) {
+			onAbort();
+			return;
+		}
+		signal?.addEventListener("abort", onAbort, { once: true });
+		worker.addEventListener("message", onMessage);
+		worker.addEventListener("error", onWorkerError);
 		worker.postMessage(
 			{
 				id: reqId,
@@ -1411,5 +1879,6 @@ export async function runOnDeviceSpeechAI(
 			},
 			[trimmed.buffer],
 		);
+		speechWorkerBusy = true;
 	});
 }

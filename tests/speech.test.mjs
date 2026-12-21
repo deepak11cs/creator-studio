@@ -12,6 +12,7 @@ import {
 } from "../public/speech-utils.js";
 import {
   buildTranscriptSummary,
+  extractConceptBullets,
   extractTranscriptTakeaways,
   generateAutoMetadata,
   generateOptimalMetadata,
@@ -55,12 +56,12 @@ test("builds silence-aware speech chunks within the max chunk duration", () => {
   for (let i = sr * 7; i < sr * 11; i++) {
     pcm[i] = 0.2 * Math.sin((2 * Math.PI * 300 * i) / sr);
   }
+  // Nearby speech regions are packed into a single Whisper window (Whisper
+  // pads every call to ~30 s), so short pauses do not create extra chunks.
   const chunks = buildSpeechChunks(pcm, sr);
-  assert.equal(chunks.length, 2);
+  assert.equal(chunks.length, 1);
   assert.ok(chunks[0].startSec >= 1.7 && chunks[0].startSec <= 2.0);
-  assert.ok(chunks[0].endSec >= 5.0 && chunks[0].endSec <= 5.3);
-  assert.ok(chunks[1].startSec >= 6.7 && chunks[1].startSec <= 7.0);
-  assert.ok(chunks[1].endSec >= 11.0 && chunks[1].endSec <= 11.3);
+  assert.ok(chunks[0].endSec >= 11.0 && chunks[0].endSec <= 11.3);
   for (const chunk of chunks) assert.ok(chunk.durationSec <= 28.01);
 
   const continuous = new Float32Array(sr * 40);
@@ -220,4 +221,76 @@ test("extracts transcript takeaways and generates summarized descriptions", () =
     auto.caption,
     /(WebSockets keep a persistent connection while SSE streams events\.\s*){2,}/i,
   );
+});
+
+test("packs separated short speech bursts into few chunks", () => {
+  const sr = 16000;
+  const pcm = new Float32Array(sr * 20);
+  const bursts = [
+    [sr * 2, sr * 3],
+    [sr * 5, sr * 6],
+    [sr * 8, sr * 9],
+  ];
+  for (const [s, e] of bursts) {
+    for (let i = s; i < e; i++) {
+      pcm[i] = 0.2 * Math.sin((2 * Math.PI * 300 * i) / sr);
+    }
+  }
+  const chunks = buildSpeechChunks(pcm, sr);
+  assert.ok(chunks.length <= 1, `chunks=${chunks.length}`);
+  for (const chunk of chunks) assert.ok(chunk.durationSec <= 28.01);
+});
+
+test("buildTranscriptSummary filters scenario/meta sentences and keeps concept sentences", () => {
+  const transcript =
+    "Today we compare WebSockets and SSE for realtime applications. " +
+    "WebSockets keep a persistent bidirectional connection so the server can push updates instantly. " +
+    "SSE streams events over a single HTTP connection. " +
+    "In this video we also cover polling. " +
+    "Polling is simple but wastes requests.";
+  const summary = buildTranscriptSummary(transcript, {
+    maxSentences: 3,
+    focusText: "WebSockets vs SSE",
+  });
+  assert.ok(!/Today we compare/.test(summary), summary);
+  assert.ok(!/In this video/.test(summary), summary);
+  assert.match(summary, /WebSockets keep/);
+  assert.match(summary, /SSE streams/);
+  assert.match(summary, /Polling is simple/);
+  const sentenceCount = summary.split(/(?<=[.!?…])\s+/).filter(Boolean).length;
+  assert.ok(sentenceCount <= 3, `sentenceCount=${sentenceCount}`);
+});
+
+test("extractConceptBullets states the topic, its explanation, and subtopics", () => {
+  const transcript =
+    "Today we compare WebSockets and SSE for realtime applications. " +
+    "WebSockets keep a persistent bidirectional connection so the server can push updates instantly. " +
+    "SSE streams events over a single HTTP connection. " +
+    "In this video we also cover polling. " +
+    "Polling is simple but wastes requests.";
+  const bullets = extractConceptBullets(transcript, {
+    limit: 4,
+    focusText: "WebSockets vs SSE",
+  });
+  assert.ok(bullets.length >= 2 && bullets.length <= 4);
+  assert.ok(bullets.some((b) => /^WebSockets:/.test(b)), bullets.join(" | "));
+  assert.ok(bullets.some((b) => /^SSE:/.test(b)), bullets.join(" | "));
+  assert.ok(bullets.some((b) => /^Polling:/.test(b)), bullets.join(" | "));
+  assert.ok(!bullets.some((b) => /Today we compare/.test(b)));
+  assert.ok(!bullets.some((b) => /In this video/.test(b)));
+
+  const opt = generateOptimalMetadata({
+    title: "WebSockets vs SSE",
+    caption: "",
+    tags: [],
+    categoryId: "28",
+    contentKind: "video",
+    transcriptText: transcript,
+  });
+  assert.match(opt.caption, /Key takeaways:/);
+  assert.match(opt.caption, /WebSockets: keep/);
+  assert.match(opt.caption, /SSE: streams/);
+  assert.match(opt.caption, /Polling: simple/);
+  assert.ok(!/Today we compare/.test(opt.caption));
+  assert.ok(!/In this video/.test(opt.caption));
 });

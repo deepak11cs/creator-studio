@@ -2357,9 +2357,20 @@ export async function generateCustomThumbnailDataUrl({
 	return canvas.toDataURL("image/jpeg", 0.92);
 }
 
-export async function generateThumbnailVariations(baseOptions = {}) {
+function createAbortErrorLocal(message = "Operation cancelled") {
+	const err = new Error(message);
+	err.name = "AbortError";
+	return err;
+}
+
+export async function generateThumbnailVariations(
+	baseOptions = {},
+	{ onProgress = null, signal = null } = {},
+) {
 	const results = [];
-	for (const variant of THUMBNAIL_VARIANTS) {
+	for (let i = 0; i < THUMBNAIL_VARIANTS.length; i++) {
+		if (signal?.aborted) throw createAbortErrorLocal();
+		const variant = THUMBNAIL_VARIANTS[i];
 		const dataUrl = await generateCustomThumbnailDataUrl({
 			...baseOptions,
 			fontId: variant.fontId,
@@ -2370,6 +2381,20 @@ export async function generateThumbnailVariations(baseOptions = {}) {
 			...variant,
 			dataUrl,
 		});
+		if (onProgress) {
+			onProgress({
+				stage: "thumbnails",
+				done: results.length,
+				total: THUMBNAIL_VARIANTS.length,
+				remaining: Math.max(0, THUMBNAIL_VARIANTS.length - results.length),
+				state: "active",
+				message: `Generating thumbnail ${results.length}/${THUMBNAIL_VARIANTS.length}`,
+				detail: `Thumbnail variant ${results.length} of ${THUMBNAIL_VARIANTS.length}`,
+			});
+		}
+		if (i < THUMBNAIL_VARIANTS.length - 1) {
+			await new Promise((r) => setTimeout(r, 0));
+		}
 	}
 	return results;
 }
@@ -3226,13 +3251,55 @@ function splitSummarySentences(clean = "") {
 	return out;
 }
 
+const META_SENTENCE_PATTERNS = [
+	/\b(?:in|on) this (?:video|episode)\b/i,
+	/^(?:in|on|for) (?:this|today'?s|the) (?:video|episode|guide|tutorial)\b/i,
+	/^(?:today|here|now)\s*,?\s*(?:we|i)(?:'re| are|'ll| will)?\s+(?:compare|comparing|cover|covering|talk|talking|discuss|discussing|look|looking|explore|exploring|go over|break down)\b/i,
+	/^(?:welcome|hello|hi|hey|greetings)\b/i,
+	/^(?:thanks?|thank you)\b/i,
+	/^(?:if you (?:liked|enjoyed|want|like|found)|don'?t forget|make sure to|please (?:like|subscribe|share))\b/i,
+	/^(?:let me know|let us know|comment (?:below|down)|drop a comment|tell me in the comments)\b/i,
+	/^(?:see you|catch you|goodbye|bye)\b/i,
+	/^(?:before we (?:start|begin|dive|get into))\b/i,
+	/\b(?:like and subscribe|subscribe|smash that|hit the bell|use code|affiliate link|link in the description|link in the bio)\b/i,
+];
+
+function isMetaTranscriptSentence(sentence) {
+	const s = String(sentence || "").trim();
+	if (!s) return true;
+	return META_SENTENCE_PATTERNS.some((re) => re.test(s));
+}
+
+function extractComparisonItems(text = "") {
+	return String(text || "")
+		.split(/\s+(?:vs\.?|versus)\s+/i)
+		.map((s) => s.trim().replace(/[.]+$/, ""))
+		.filter(Boolean)
+		.slice(0, 4);
+}
+
+function sentenceNorm(sentence) {
+	return String(sentence || "")
+		.toLowerCase()
+		.replace(/[^a-z0-9\s]/g, " ")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+function sentenceHasTokens(sentence, tokens) {
+	if (!tokens || !tokens.length) return true;
+	const available = new Set(autoTokenize(sentence));
+	return tokens.every((t) => available.has(t));
+}
+
 export function buildTranscriptSummary(
 	transcriptText = "",
 	{ maxSentences = 3, maxChars = 340, focusText = "" } = {},
 ) {
 	const clean = cleanTranscriptText(transcriptText);
 	if (!clean) return "";
-	const sentences = splitSummarySentences(clean);
+	const rawSentences = splitSummarySentences(clean);
+	const sentences = rawSentences.filter((s) => !isMetaTranscriptSentence(s));
 	if (!sentences.length) return "";
 	if (sentences.length === 1 && sentences[0].length <= maxChars) {
 		const single = sentences[0];
@@ -3241,9 +3308,7 @@ export function buildTranscriptSummary(
 
 	const allTokens = autoTokenize(clean);
 	const freq = new Map();
-	for (const token of allTokens) {
-		freq.set(token, (freq.get(token) || 0) + 1);
-	}
+	for (const token of allTokens) freq.set(token, (freq.get(token) || 0) + 1);
 	const focusSet = new Set(autoTokenize(focusText));
 	const maxFreq = Math.max(1, ...freq.values());
 	const total = sentences.length;
@@ -3260,45 +3325,54 @@ export function buildTranscriptSummary(
 			score += weight * (focusSet.has(token) ? 1.8 : 1);
 		}
 		score /= Math.sqrt(Math.max(4, tokens.length));
-		if (idx === 0) score *= 1.35;
-		else if (idx === 1) score *= 1.12;
-		else if (idx === total - 1) score *= 1.05;
-		const wordCount = sentence.split(/\s+/).filter(Boolean).length;
-		if (wordCount < 5) score *= 0.55;
-		if (wordCount > 45) score *= 0.8;
+		if (idx === 0) score *= 1.2;
+		else if (idx === 1) score *= 1.1;
+		if (tokens.length < 5) score *= 0.55;
+		if (tokens.length > 45) score *= 0.8;
 		return { idx, sentence, score };
 	});
 
 	const ranked = [...scored].sort((a, b) => b.score - a.score);
+
 	const picked = [];
-	const pickedNorms = [];
-	let charCount = 0;
+	const pickedNorms = new Set();
+	const normOf = (s) => sentenceNorm(s);
+	const pickNorm = (sentence) => {
+		const norm = normOf(sentence);
+		if (!norm || pickedNorms.has(norm)) return false;
+		pickedNorms.add(norm);
+		return true;
+	};
+	// Guarantee coverage of each "A vs B" focus item.
+	for (const item of extractComparisonItems(focusText)) {
+		if (picked.length >= maxSentences) break;
+		const tokens = autoTokenize(item);
+		if (!tokens.length) continue;
+		const candidate = sentences.find((s) => sentenceHasTokens(s, tokens));
+		if (candidate && pickNorm(candidate)) {
+			picked.push({ idx: sentences.indexOf(candidate), sentence: candidate });
+		}
+	}
 	for (const item of ranked) {
 		if (picked.length >= maxSentences) break;
 		if (!Number.isFinite(item.score)) continue;
-		const norm = item.sentence
-			.toLowerCase()
-			.replace(/[^a-z0-9\s]/g, " ")
-			.replace(/\s+/g, " ")
-			.trim();
-		if (!norm) continue;
-		if (
-			pickedNorms.some(
-				(prev) => prev === norm || prev.includes(norm) || norm.includes(prev),
-			)
-		) {
+		if (pickedNorms.has(normOf(item.sentence))) continue;
+		const currentChars = picked.reduce((sum, p) => sum + p.sentence.length + 1, 0);
+		if (currentChars + item.sentence.length > maxChars) {
+			if (picked.length > 0) continue;
+			// First sentence may be truncated to fit maxChars.
+			const cut = item.sentence.slice(0, Math.max(80, maxChars));
+			const lastSpace = cut.lastIndexOf(" ");
+			const sentence =
+				(lastSpace > 48 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:.!?]+$/, "");
+			if (sentence && pickNorm(sentence)) {
+				picked.push({ idx: item.idx, sentence });
+			}
 			continue;
 		}
-		let sentence = item.sentence;
-		if (charCount + sentence.length > maxChars) {
-			if (picked.length > 0) continue;
-			const cut = sentence.slice(0, Math.max(80, maxChars));
-			const lastSpace = cut.lastIndexOf(" ");
-			sentence = `${(lastSpace > 48 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:.!?-]+$/, "")}…`;
+		if (pickNorm(item.sentence)) {
+			picked.push({ idx: item.idx, sentence: item.sentence });
 		}
-		picked.push({ idx: item.idx, sentence });
-		pickedNorms.push(norm);
-		charCount += sentence.length + 1;
 	}
 	picked.sort((a, b) => a.idx - b.idx);
 	let summary = picked
@@ -3470,6 +3544,78 @@ export function extractTranscriptTakeaways(
 		for (const word of candidate.words) usedWords.add(word);
 	}
 	return picked;
+}
+
+export function extractConceptBullets(
+	transcriptText = "",
+	{ limit = 4, focusText = "" } = {},
+) {
+	const clean = cleanTranscriptText(transcriptText);
+	if (!clean) return [];
+	const rawSentences = splitSummarySentences(clean);
+	const sentences = rawSentences.filter((s) => !isMetaTranscriptSentence(s));
+	const bullets = [];
+	const used = new Set();
+	const addBullet = (bullet) => {
+		if (!bullet || bullets.length >= limit) return false;
+		const key = String(bullet).toLowerCase();
+		if (used.has(key)) return false;
+		used.add(key);
+		bullets.push(bullet);
+		return true;
+	};
+	const addItemBullet = (item) => {
+		const tokens = autoTokenize(item);
+		if (!tokens.length) return;
+		if (bullets.length >= limit) return;
+		if (bullets.some((b) => b.toLowerCase().includes(item.toLowerCase()))) return;
+		const candidates = sentences.filter((s) => sentenceHasTokens(s, tokens));
+		if (!candidates.length) {
+			addBullet(titleCaseTopic(item));
+			return;
+		}
+		const best = candidates[0];
+		const escapedItem = String(item).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+		const rest = best
+			.replace(new RegExp(`^${escapedItem}(?=[\\s,;:.]|$)`, "i"), "")
+			.trim()
+			.replace(/^(?:is|are|was|were|means|refers to)\s+/i, "")
+			.trim();
+		const bullet = rest && rest.length >= 6 ? `${titleCaseTopic(item)}: ${rest}` : best;
+		addBullet(bullet);
+	};
+	// Comparison "A vs B" focus items first.
+	for (const item of extractComparisonItems(focusText)) {
+		addItemBullet(item);
+	}
+	// Subtopics mentioned in meta sentences (e.g. "In this video we also cover polling").
+	for (const s of rawSentences) {
+		if (isMetaTranscriptSentence(s)) {
+			const m = s.match(
+				/(?:also cover|will cover|covers?|cover|discuss(?:es)?|talk about|look at|explores?)\s+(.+)$/i,
+			);
+			if (!m) continue;
+			for (const part of m[1]
+				.split(/[,;]/)
+				.map((x) => x.trim().replace(/[.]+$/, ""))
+				.filter(Boolean)) {
+				addItemBullet(part);
+				if (bullets.length >= limit) break;
+			}
+		}
+	}
+	// Fall back to keyphrase takeaways only when no concept bullets were found.
+	if (bullets.length < limit && !extractComparisonItems(focusText).length) {
+		const takeaways = extractTranscriptTakeaways(clean, {
+			limit: Math.max(1, limit - bullets.length),
+			focusText,
+		});
+		for (const t of takeaways) {
+			addBullet(String(t));
+			if (bullets.length >= limit) break;
+		}
+	}
+	return bullets;
 }
 
 export function generateAutoMetadata({
@@ -3649,12 +3795,12 @@ export function generateOptimalMetadata({
 			focusText: coreTopic,
 		});
 		if (summary) {
-			const takeaways = extractTranscriptTakeaways(cleanTranscript, {
-				limit: 3,
+			const conceptBullets = extractConceptBullets(cleanTranscript, {
+				limit: 4,
 				focusText: coreTopic,
 			});
-			const bullets = takeaways.length
-				? takeaways
+			const bullets = conceptBullets.length
+				? conceptBullets
 				: [
 						"Core problem & real-world trade-offs",
 						"Practical implementation patterns",

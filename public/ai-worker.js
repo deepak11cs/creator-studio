@@ -166,6 +166,9 @@ self.addEventListener("message", async (e) => {
 			const loadStart = performance.now();
 			const loadedByFile = new Map();
 			const totalByFile = new Map();
+			let lastProgressPostAt = 0;
+			let lastProgressPct = -1;
+			let lastProgressLoadedMb = -1;
 			const transcriber = await getTranscriber({
 				modelId,
 				dtype: resolvedDtype,
@@ -195,16 +198,45 @@ self.addEventListener("message", async (e) => {
 						totalBytes > 0
 							? Math.min(100, Math.round((loadedBytes / totalBytes) * 100))
 							: 0;
+					const loadedMb = Number((loadedBytes / 1048576).toFixed(2));
+					const totalMb = Number((totalBytes / 1048576).toFixed(2));
+					// Download progress fires hundreds of times for the heavier
+					// models; throttle worker->main messages so the UI stays smooth.
+					const now = performance.now();
+					const isDone = info.status === "done" || pct >= 100;
+					if (
+						!isDone &&
+						now - lastProgressPostAt < 120 &&
+						pct - lastProgressPct < 2
+					) {
+						return;
+					}
+					if (
+						isDone &&
+						pct === lastProgressPct &&
+						loadedMb === lastProgressLoadedMb
+					) {
+						return;
+					}
+					lastProgressPostAt = now;
+					lastProgressPct = pct;
+					lastProgressLoadedMb = loadedMb;
 					self.postMessage({
 						type: "progress",
 						id,
 						file,
 						progress: pct,
-						loadedMb: Number((loadedBytes / 1048576).toFixed(2)),
+						loadedMb,
+						totalMb,
 					});
 				},
 			});
 			const loadMs = Math.round(performance.now() - loadStart);
+			const inferStart = performance.now();
+			const builtChunks = buildSpeechChunks(pcm16k, 16000);
+			const workChunks = builtChunks.length
+				? builtChunks
+				: buildFixedChunks(pcm16k, 16000, 28);
 			self.postMessage({
 				type: "status",
 				id,
@@ -212,14 +244,9 @@ self.addEventListener("message", async (e) => {
 				device: dev,
 				dtype: resolvedDtype,
 				loadMs,
-				message: `Running local speech recognition (${modelLabel}, ${dev.toUpperCase()})...`,
+				chunkCount: workChunks.length,
+				message: `Running local speech recognition (${modelLabel}, ${dev.toUpperCase()}) on ${workChunks.length} audio chunk${workChunks.length === 1 ? "" : "s"}...`,
 			});
-
-			const inferStart = performance.now();
-			const builtChunks = buildSpeechChunks(pcm16k, 16000);
-			const workChunks = builtChunks.length
-				? builtChunks
-				: buildFixedChunks(pcm16k, 16000, 28);
 
 			const textParts = [];
 			const cueChunks = [];
@@ -235,6 +262,9 @@ self.addEventListener("message", async (e) => {
 					loadMs,
 					chunkIndex: ci + 1,
 					chunkCount: workChunks.length,
+					chunkDone: false,
+					chunkStartSec: chunk.startSec,
+					chunkEndSec: chunk.endSec,
 					message: `Transcribing ${modelLabel} · chunk ${ci + 1}/${workChunks.length} (${chunk.startSec.toFixed(1)}s–${chunk.endSec.toFixed(1)}s)...`,
 				});
 				const { output, text } = await transcribeChunk(
@@ -243,6 +273,20 @@ self.addEventListener("message", async (e) => {
 					{ language, task },
 					chunk.durationSec,
 				);
+				self.postMessage({
+					type: "status",
+					id,
+					phase: "infer",
+					device: dev,
+					dtype: resolvedDtype,
+					loadMs,
+					chunkIndex: ci + 1,
+					chunkCount: workChunks.length,
+					chunkDone: true,
+					chunkStartSec: chunk.startSec,
+					chunkEndSec: chunk.endSec,
+					message: `Finished chunk ${ci + 1}/${workChunks.length} (${chunk.startSec.toFixed(1)}s–${chunk.endSec.toFixed(1)}s)`,
+				});
 				if (!text) continue;
 				textParts.push(text);
 				const rawChunks = Array.isArray(output?.chunks) ? output.chunks : [];
@@ -255,6 +299,12 @@ self.addEventListener("message", async (e) => {
 				if (cues.length) cueChunks.push(...cues);
 			}
 
+			self.postMessage({
+				type: "status",
+				id,
+				phase: "finalize",
+				message: "Cleaning transcript & merging caption timestamps...",
+			});
 			const text = cleanTranscriptText(textParts.join(" "));
 			if (!text) {
 				throw new Error("Whisper did not recognize any speech in the audio");

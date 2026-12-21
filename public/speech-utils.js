@@ -190,21 +190,10 @@ export function buildSpeechChunks(
 		Math.round(maxChunkSec * sampleRate),
 	);
 	const minSplitSamples = Math.round(maxChunkSec * sampleRate * 0.45);
-	const chunks = [];
-	const pushRange = (startSample, endSample) => {
-		if (endSample - startSample < minSamples) return;
-		chunks.push({
-			startSample,
-			endSample,
-			startSec: Number((startSample / sampleRate).toFixed(3)),
-			endSec: Number((endSample / sampleRate).toFixed(3)),
-			durationSec: Number(((endSample - startSample) / sampleRate).toFixed(3)),
-		});
-	};
-
-	for (const region of padded) {
-		let cursor = region.startSample;
-		while (region.endSample - cursor > maxSamples) {
+	const splitLongRegion = (startSample, endSample) => {
+		const pieces = [];
+		let cursor = startSample;
+		while (endSample - cursor > maxSamples) {
 			const fromFrame = Math.floor((cursor + minSplitSamples) / frameLen);
 			const toFrame = Math.min(
 				frameCount - 1,
@@ -220,13 +209,61 @@ export function buildSpeechChunks(
 			}
 			let cut = (bestFrame + 1) * frameLen;
 			if (cut <= cursor + minSamples) cut = cursor + maxSamples;
-			cut = Math.min(cut, cursor + maxSamples, region.endSample);
-			pushRange(cursor, cut);
+			cut = Math.min(cut, cursor + maxSamples, endSample);
+			pieces.push({ startSample: cursor, endSample: cut });
 			cursor = cut;
 		}
-		pushRange(cursor, region.endSample);
+		pieces.push({ startSample: cursor, endSample });
+		return pieces;
+	};
+
+	const units = [];
+	for (const region of padded) {
+		const durationSamples = region.endSample - region.startSample;
+		if (durationSamples <= maxSamples) {
+			if (durationSamples >= minSamples) {
+				units.push({
+					startSample: region.startSample,
+					endSample: region.endSample,
+				});
+			}
+			continue;
+		}
+		const pieces = splitLongRegion(region.startSample, region.endSample);
+		pieces.forEach((piece, idx) => {
+			// Keep the tail of a long continuous speech region even when it is
+			// shorter than minSpeechSec; it belongs to real speech, not noise.
+			if (
+				idx === pieces.length - 1 ||
+				piece.endSample - piece.startSample >= minSamples
+			) {
+				units.push(piece);
+			}
+		});
 	}
-	return chunks;
+
+	// Whisper processes every call in a padded ~30 s window, so one call per
+	// tiny speech blip wastes compute. Pack nearby speech units into chunks up
+	// to maxChunkSec (keeping the quiet gaps inside the chunk preserves context
+	// and timestamps while cutting the number of Whisper passes sharply).
+	const packed = [];
+	for (const unit of units) {
+		const current = packed[packed.length - 1];
+		if (current && unit.endSample - current.startSample <= maxSamples) {
+			current.endSample = Math.max(current.endSample, unit.endSample);
+			continue;
+		}
+		packed.push({ ...unit });
+	}
+	return packed.map((chunk) => ({
+		startSample: chunk.startSample,
+		endSample: chunk.endSample,
+		startSec: Number((chunk.startSample / sampleRate).toFixed(3)),
+		endSec: Number((chunk.endSample / sampleRate).toFixed(3)),
+		durationSec: Number(
+			((chunk.endSample - chunk.startSample) / sampleRate).toFixed(3),
+		),
+	}));
 }
 
 export function buildFixedChunks(

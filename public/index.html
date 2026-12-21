@@ -249,6 +249,15 @@
                   <button id="apply-analysis-btn" class="btn btn-primary btn-xs hidden" type="button">Apply AI Fixes</button>
                   <button id="download-srt-btn" class="btn btn-ghost btn-xs hidden" type="button">Download .SRT</button>
                 </div>
+                <div id="compose-progress" class="progress-panel hidden">
+                  <div class="progress-head">
+                    <strong id="compose-progress-title">Analyzing video...</strong>
+                    <span id="compose-progress-pct" class="muted">0%</span>
+                    <button id="compose-cancel-btn" class="btn btn-danger btn-xs" type="button" style="display:none">Cancel</button>
+                  </div>
+                  <div class="progress-track overall"><div id="compose-progress-bar" class="progress-fill"></div></div>
+                  <div id="compose-progress-steps" class="progress-steps"></div>
+                </div>
                 <div id="ai-metrics-grid" class="ai-metrics-row hidden"></div>
                 <ul id="ai-suggestions-list" class="plan-list hidden"></ul>
                 <details id="ai-captions-details" class="hidden" style="margin-top:4px">
@@ -710,6 +719,15 @@
             <button id="opt-transcribe-ai-btn" class="btn btn-secondary btn-xs hidden" type="button">Run Whisper AI (.srt Captions)</button>
             <button id="opt-download-srt-btn" class="btn btn-ghost btn-xs hidden" type="button">Download .SRT</button>
             <span id="opt-ai-status" class="muted" style="font-size:0.76rem"></span>
+          </div>
+          <div id="opt-progress" class="progress-panel hidden">
+            <div class="progress-head">
+              <strong>Analyzing video...</strong>
+              <span id="opt-progress-pct" class="muted">0%</span>
+              <button id="opt-cancel-btn" class="btn btn-danger btn-xs" type="button" style="display:none">Cancel</button>
+            </div>
+            <div class="progress-track overall"><div id="opt-progress-bar" class="progress-fill"></div></div>
+            <div id="opt-progress-steps" class="progress-steps"></div>
           </div>
           <textarea id="opt-caption-srt" rows="3" class="hidden" style="font-size:0.76rem" placeholder="Generated .srt captions will upload on save..."></textarea>
         </div>

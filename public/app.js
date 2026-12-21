@@ -65,8 +65,13 @@ import {
 	srtToPlainText,
 } from "./analyzer.js";
 
-const APP_VERSION = "0.30.0";
+const APP_VERSION = "0.31.0";
 const PAGE_SIZE = 10;
+
+let currentComposeTracker = null;
+let currentOptTracker = null;
+let currentComposeAbort = null;
+let currentOptAbort = null;
 
 const state = {
 	accounts: [],
@@ -145,6 +150,123 @@ function syncThumbnailDimensionUi(prefix, contentKind) {
 }
 
 const $ = (id) => document.getElementById(id);
+
+const ANALYSIS_STAGE_DEFS = [
+	{ id: "frames", label: "Frames & sharpness", total: null },
+	{ id: "audio", label: "Audio extraction", total: 3 },
+	{ id: "voice", label: "Voice & audio analysis", total: 1 },
+	{ id: "gpu", label: "Hardware check", total: 1 },
+	{ id: "load", label: "Whisper model load", total: null },
+	{ id: "transcribe", label: "Speech transcription", total: null },
+	{ id: "finalize", label: "Transcript cleanup & .srt", total: 1 },
+	{ id: "metadata", label: "Description & metadata", total: null },
+	{ id: "thumbnails", label: "Thumbnail variants", total: 5 },
+];
+
+function createProgressTracker({ panel, bar, pct, cancelBtn }) {
+	const state = new Map();
+	for (const def of ANALYSIS_STAGE_DEFS) {
+		state.set(def.id, {
+			id: def.id,
+			label: def.label,
+			state: "pending",
+			done: 0,
+			total: def.total,
+			percent: 0,
+			message: def.label,
+			detail: "",
+		});
+	}
+	let abortController = null;
+
+	const render = () => {
+		if (!panel) return;
+		let html = "";
+		let sum = 0;
+		for (const def of ANALYSIS_STAGE_DEFS) {
+			const s = state.get(def.id);
+			const total = s.total || 0;
+			const done = Math.max(0, s.done || 0);
+			const remaining = Math.max(0, total - done);
+			let percent = 0;
+			if (total > 0) percent = Math.round((done / total) * 100);
+			else if (typeof s.percent === "number") percent = s.percent;
+			sum += percent;
+			const cls = s.state === "done"
+				? "done"
+				: s.state === "active"
+					? "active"
+					: s.state;
+			const meta = total > 0
+				? `${done}/${total} · ${remaining} left`
+				: `${percent}%`;
+			html += `<div class="progress-step ${cls}"><div class="progress-step-top"><span class="progress-step-label">${escapeHtml(s.label)}</span><span class="progress-step-meta">${escapeHtml(meta)}</span></div><div class="progress-track"><div class="progress-fill" style="width:${percent}%"></div></div><div class="progress-step-detail">${escapeHtml(s.detail || s.message)}</div></div>`;
+		}
+		const stepsEl = panel.querySelector(".progress-steps");
+		if (stepsEl) stepsEl.innerHTML = html;
+		else panel.innerHTML = html;
+		if (bar && pct) {
+			const overall = Math.round(sum / ANALYSIS_STAGE_DEFS.length);
+			pct.textContent = `${overall}%`;
+			if (bar.style) bar.style.width = `${overall}%`;
+		}
+	};
+
+	const update = (event) => {
+		if (!event) return;
+		if (typeof event === "string") {
+			for (const s of state.values()) {
+				if (s.state === "active") {
+					s.message = event;
+					s.detail = event;
+					break;
+				}
+			}
+			render();
+			return;
+		}
+		const s = state.get(event.stage);
+		if (!s) return;
+		if (event.state) s.state = event.state;
+		if (event.done != null) s.done = event.done;
+		if (event.total != null) s.total = event.total;
+		if (event.percent != null) s.percent = event.percent;
+		if (event.message) s.message = event.message;
+		if (event.detail) s.detail = event.detail;
+		if (s.total) s.done = Math.min(s.done, s.total);
+		render();
+	};
+
+	const start = () => {
+		for (const def of ANALYSIS_STAGE_DEFS) {
+			const s = state.get(def.id);
+			s.state = "pending";
+			s.done = 0;
+			s.total = def.total;
+			s.percent = 0;
+			s.message = def.label;
+			s.detail = "";
+		}
+		if (panel) panel.classList.remove("hidden");
+		if (cancelBtn) cancelBtn.style.display = "inline-flex";
+		render();
+	};
+
+	const setAbortController = (controller) => {
+		abortController = controller;
+	};
+
+	const cancel = () => {
+		if (abortController) abortController.abort();
+	};
+
+	const finish = () => {
+		if (panel) panel.classList.add("hidden");
+		if (cancelBtn) cancelBtn.style.display = "none";
+	};
+
+	return { start, update, cancel, finish, setAbortController };
+}
 
 function showToast(msg, isErr = false) {
 	const el = $("toast");
@@ -304,6 +426,7 @@ async function runAutoVideoAndSrtPipeline({
 	autoSrt = true,
 	speechModel = null,
 	skipTranscriptUpload = false,
+	signal,
 	onProgress = () => {},
 	onAnalysisDone = async () => {},
 	onSrtDone = async (analysis, aiRes, skipTranscriptUpload) => {},
@@ -311,21 +434,30 @@ async function runAutoVideoAndSrtPipeline({
 }) {
 	const analysis = await analyzeVideoLocally(blob, {
 		contentKind,
+		signal,
 		onProgress,
 	});
 	await onAnalysisDone(analysis);
 	if (!autoSrt || !analysis?.pcm16k) return { analysis, aiRes: null };
 
-	onProgress("Step 2/2: Auto-generating local transcript & .srt...");
+	onProgress({
+		stage: "transcribe",
+		state: "active",
+		percent: 0,
+		message: "Step 2/2: Auto-generating local transcript & .srt...",
+		detail: "Starting local Whisper AI transcription",
+	});
 	try {
 		const aiRes = await runOnDeviceSpeechAI(analysis.pcm16k, {
 			durationSec: analysis.durationSec || 60,
 			modelId: speechModel || getSelectedSpeechModelId(),
+			signal,
 			onProgress,
 		});
 		await onSrtDone(analysis, aiRes, skipTranscriptUpload);
 		return { analysis, aiRes };
 	} catch (err) {
+		if (err?.name === "AbortError") throw err;
 		onSrtFailed(err);
 		return { analysis, aiRes: null };
 	}
@@ -726,11 +858,11 @@ async function generateComposeThumbnail() {
 	return dataUrl;
 }
 
-async function generateComposeThumbnailVariations() {
+async function generateComposeThumbnailVariations(options = {}) {
 	const opts = getComposeThumbnailOptions();
 	if (!opts.title)
 		return showToast("Enter a Video Title first to generate 5 options", true);
-	const variants = await generateThumbnailVariations(opts);
+	const variants = await generateThumbnailVariations(opts, options);
 	state.composeVariants = variants;
 	if (variants[0]) setThumbnailDataUrl(variants[0].dataUrl);
 	renderThumbnailVariantsStrip({
@@ -2165,9 +2297,10 @@ async function generateOptimizerThumbnail() {
 	return dataUrl;
 }
 
-async function generateOptimizerThumbnailVariations() {
+async function generateOptimizerThumbnailVariations(options = {}) {
 	const variants = await generateThumbnailVariations(
 		getOptimizerThumbnailOptions(),
+		options,
 	);
 	state.opt.variants = variants;
 	if (variants[0]) setOptimizerThumbnail(variants[0].dataUrl);
@@ -2209,7 +2342,59 @@ async function applyOptimizerAnalysis(a) {
 		applyDefaults: true,
 	});
 	refreshOptimizerAudit();
-	await generateOptimizerThumbnailVariations();
+	const tracker = currentOptTracker;
+	if (tracker) {
+		tracker.update({
+			stage: "metadata",
+			state: "active",
+			message: "Updating description & metadata...",
+			detail: "Applying auto metadata",
+		});
+	}
+	// The optimizer applies its description through renderThumbnailRecommendations
+	// and the existing metadata flow; reflect the stage once analysis is applied.
+	if (tracker) {
+		tracker.update({
+			stage: "metadata",
+			state: "done",
+			done: 1,
+			total: 1,
+			remaining: 0,
+			percent: 100,
+			message: "Description & metadata complete",
+			detail: "Metadata applied",
+		});
+	}
+	if (tracker) {
+		tracker.update({
+			stage: "thumbnails",
+			state: "active",
+			done: 0,
+			total: 5,
+			remaining: 5,
+			message: "Generating thumbnail variants...",
+			detail: "Creating 5 design variants",
+		});
+	}
+	await generateOptimizerThumbnailVariations({
+		onProgress: (ev) => {
+			const t = currentOptTracker;
+			if (t) t.update({ stage: "thumbnails", done: ev.done, total: ev.total, state: "active", message: ev.message, detail: ev.detail });
+		},
+		signal: currentOptAbort?.signal,
+	});
+	if (tracker) {
+		tracker.update({
+			stage: "thumbnails",
+			state: "done",
+			done: 5,
+			total: 5,
+			remaining: 0,
+			percent: 100,
+			message: "Thumbnail variants complete",
+			detail: "5 variants ready",
+		});
+	}
 }
 
 async function applyOptimizerSrt(a, aiRes) {
@@ -2236,20 +2421,85 @@ async function applyOptimizerSrt(a, aiRes) {
 		applyDefaults: true,
 	});
 	refreshOptimizerAudit();
-	await generateOptimizerThumbnailVariations();
+	const tracker = currentOptTracker;
+	if (tracker) {
+		tracker.update({
+			stage: "metadata",
+			state: "active",
+			message: "Updating description & metadata...",
+			detail: "Applying auto metadata from transcript",
+		});
+	}
+	if (tracker) {
+		tracker.update({
+			stage: "metadata",
+			state: "done",
+			done: 1,
+			total: 1,
+			remaining: 0,
+			percent: 100,
+			message: "Description & metadata complete",
+			detail: "Metadata updated from transcript",
+		});
+	}
+	if (tracker) {
+		tracker.update({
+			stage: "thumbnails",
+			state: "active",
+			done: 0,
+			total: 5,
+			remaining: 5,
+			message: "Generating thumbnail variants...",
+			detail: "Creating 5 design variants",
+		});
+	}
+	await generateOptimizerThumbnailVariations({
+		onProgress: (ev) => {
+			const t = currentOptTracker;
+			if (t) t.update({ stage: "thumbnails", done: ev.done, total: ev.total, state: "active", message: ev.message, detail: ev.detail });
+		},
+		signal: currentOptAbort?.signal,
+	});
+	if (tracker) {
+		tracker.update({
+			stage: "thumbnails",
+			state: "done",
+			done: 5,
+			total: 5,
+			remaining: 0,
+			percent: 100,
+			message: "Thumbnail variants complete",
+			detail: "5 variants ready",
+		});
+	}
 }
 
 async function runOptimizerScan(file, runSrt) {
 	$("opt-ai-status").textContent = "Scanning frames & voice...";
+	const tracker = createProgressTracker({
+		panel: $("opt-progress"),
+		bar: $("opt-progress-bar"),
+		pct: $("opt-progress-pct"),
+		cancelBtn: $("opt-cancel-btn"),
+	});
+	currentOptTracker = tracker;
+	tracker.start();
+	const controller = new AbortController();
+	tracker.setAbortController(controller);
+	currentOptAbort = controller;
+	const setProgress = (msg) => {
+		const text = typeof msg === "string" ? msg : msg?.message || "";
+		$("opt-ai-status").textContent = text;
+		tracker.update(msg);
+	};
 	try {
 		const { analysis, aiRes } = await runAutoVideoAndSrtPipeline({
 			blob: file,
 			contentKind: $("opt-kind")?.value || "video",
 			autoSrt: runSrt,
 			speechModel: getSelectedSpeechModelId(),
-			onProgress: (m) => {
-				$("opt-ai-status").textContent = m;
-			},
+			signal: controller.signal,
+			onProgress: setProgress,
 			onAnalysisDone: (a) => applyOptimizerAnalysis(a),
 			onSrtDone: (a, res) => applyOptimizerSrt(a, res),
 			onSrtFailed: (err) => {
@@ -2267,8 +2517,17 @@ async function runOptimizerScan(file, runSrt) {
 			);
 		}
 	} catch (err) {
+		if (err?.name === "AbortError") {
+			tracker.finish();
+			$("opt-ai-status").textContent = "Cancelled";
+			return;
+		}
 		$("opt-ai-status").textContent = err.message;
 		showToast(err.message, true);
+	} finally {
+		currentOptTracker = null;
+		currentOptAbort = null;
+		tracker.finish();
 	}
 }
 
@@ -3113,10 +3372,61 @@ function wireEvents() {
 		});
 		refreshVideoEstimate(blob, analysis.durationSec);
 		renderAnalysisOutput(analysis);
+		const tracker = currentComposeTracker;
+		if (tracker) {
+			tracker.update({
+				stage: "metadata",
+				state: "active",
+				message: "Updating description & metadata...",
+				detail: "Applying auto metadata from the scan",
+			});
+		}
 		applyAutoComposeMetadata();
 		refreshComposeRecommendations(true);
-		if ($("post-title").value.trim())
-			await generateComposeThumbnailVariations();
+		if (tracker) {
+			tracker.update({
+				stage: "metadata",
+				state: "done",
+				done: 1,
+				total: 1,
+				remaining: 0,
+				percent: 100,
+				message: "Description & metadata complete",
+				detail: "Metadata applied",
+			});
+		}
+		if ($("post-title").value.trim()) {
+			if (tracker) {
+				tracker.update({
+					stage: "thumbnails",
+					state: "active",
+					done: 0,
+					total: 5,
+					remaining: 5,
+					message: "Generating thumbnail variants...",
+					detail: "Creating 5 design variants",
+				});
+			}
+			await generateComposeThumbnailVariations({
+				onProgress: (ev) => {
+					const t = currentComposeTracker;
+					if (t) t.update({ stage: "thumbnails", done: ev.done, total: ev.total, state: "active", message: ev.message, detail: ev.detail });
+				},
+				signal: currentComposeAbort?.signal,
+			});
+			if (tracker) {
+				tracker.update({
+					stage: "thumbnails",
+					state: "done",
+					done: 5,
+					total: 5,
+					remaining: 0,
+					percent: 100,
+					message: "Thumbnail variants complete",
+					detail: "5 variants ready",
+				});
+			}
+		}
 		renderUploadPlanBox();
 	};
 
@@ -3143,10 +3453,61 @@ function wireEvents() {
 		}
 		$("download-srt-btn")?.classList.toggle("hidden", skipTranscriptUpload);
 		renderAnalysisOutput(analysis, aiRes);
+		const tracker = currentComposeTracker;
+		if (tracker) {
+			tracker.update({
+				stage: "metadata",
+				state: "active",
+				message: "Updating description & metadata...",
+				detail: "Applying auto metadata from transcript",
+			});
+		}
 		applyAutoComposeMetadata();
 		refreshComposeRecommendations(true);
-		if ($("post-title").value.trim())
-			await generateComposeThumbnailVariations();
+		if (tracker) {
+			tracker.update({
+				stage: "metadata",
+				state: "done",
+				done: 1,
+				total: 1,
+				remaining: 0,
+				percent: 100,
+				message: "Description & metadata complete",
+				detail: "Metadata updated from transcript",
+			});
+		}
+		if ($("post-title").value.trim()) {
+			if (tracker) {
+				tracker.update({
+					stage: "thumbnails",
+					state: "active",
+					done: 0,
+					total: 5,
+					remaining: 5,
+					message: "Generating thumbnail variants...",
+					detail: "Creating 5 design variants",
+				});
+			}
+			await generateComposeThumbnailVariations({
+				onProgress: (ev) => {
+					const t = currentComposeTracker;
+					if (t) t.update({ stage: "thumbnails", done: ev.done, total: ev.total, state: "active", message: ev.message, detail: ev.detail });
+				},
+				signal: currentComposeAbort?.signal,
+			});
+			if (tracker) {
+				tracker.update({
+					stage: "thumbnails",
+					state: "done",
+					done: 5,
+					total: 5,
+					remaining: 0,
+					percent: 100,
+					message: "Thumbnail variants complete",
+					detail: "5 variants ready",
+				});
+			}
+		}
 		renderUploadPlanBox();
 	};
 
@@ -3158,6 +3519,22 @@ function wireEvents() {
 		if (srtBtn) srtBtn.disabled = true;
 		pill.textContent = "Scanning frames & voice...";
 		pill.className = "pill";
+		const tracker = createProgressTracker({
+			panel: $("compose-progress"),
+			bar: $("compose-progress-bar"),
+			pct: $("compose-progress-pct"),
+			cancelBtn: $("compose-cancel-btn"),
+		});
+		currentComposeTracker = tracker;
+		tracker.start();
+		const controller = new AbortController();
+		tracker.setAbortController(controller);
+		currentComposeAbort = controller;
+		const setProgress = (msg) => {
+			const text = typeof msg === "string" ? msg : msg?.message || "";
+			pill.textContent = text;
+			tracker.update(msg);
+		};
 		try {
 			const { analysis, aiRes } = await runAutoVideoAndSrtPipeline({
 				blob,
@@ -3165,9 +3542,8 @@ function wireEvents() {
 				autoSrt: runSrt,
 				speechModel: getSelectedSpeechModelId(),
 				skipTranscriptUpload,
-				onProgress: (msg) => {
-					pill.textContent = msg;
-				},
+				signal: controller.signal,
+				onProgress: setProgress,
 				onAnalysisDone: (a) => applyComposeAnalysis(blob, a),
 				onSrtDone: (a, res) => applyComposeSrt(a, res, skipTranscriptUpload),
 				onSrtFailed: (err) => {
@@ -3193,15 +3569,30 @@ function wireEvents() {
 				);
 			}
 		} catch (err) {
+			if (err?.name === "AbortError") {
+				tracker.finish();
+				pill.textContent = "Cancelled";
+				pill.className = "pill";
+				return;
+			}
 			pill.textContent = "Failed";
 			pill.className = "pill pill-err";
 			showToast(err.message, true);
 		} finally {
+			currentComposeTracker = null;
+			currentComposeAbort = null;
+			tracker.finish();
 			if (scanBtn) scanBtn.disabled = false;
 			if (srtBtn) srtBtn.disabled = false;
 		}
 	};
 
+	$("compose-cancel-btn")?.addEventListener("click", () => {
+		if (currentComposeTracker) currentComposeTracker.cancel();
+	});
+	$("opt-cancel-btn")?.addEventListener("click", () => {
+		if (currentOptTracker) currentOptTracker.cancel();
+	});
 	$("analyze-video-btn")?.addEventListener("click", async () => {
 		const blob = state.attachedVideoBlob;
 		if (!blob) return showToast("Attach a local video file first", true);
